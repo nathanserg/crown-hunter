@@ -1,92 +1,128 @@
 import asyncio
+from datetime import timedelta
 
 import pytest
-from conftest import FakeApi, details, summary
-from sqlmodel import select
+from conftest import FakeApi, details
+from sqlalchemy import text
+from sqlmodel import Session, select
 
+from app.db import init_db, make_engine
 from app.errors import DomainError
 from app.library import (
     SyncProgress,
-    add_segment,
-    import_activities,
-    library_counts,
+    add_segments,
+    delete_expired,
+    delete_strava_data,
+    ids_to_refresh,
     parse_segment_id,
-    sync_activity_list,
-    sync_starred,
+    refresh_segments,
+    remove_segment,
 )
-from app.models import Activity, Segment
-
-
-def activity(act_id: int, day: int, sport="Run") -> dict:
-    return {
-        "id": act_id,
-        "name": f"Act {act_id}",
-        "sport_type": sport,
-        "type": sport,
-        "start_date": f"2026-01-{day:02d}T08:00:00Z",
-    }
+from app.models import SavedSegment, SegmentDetails, utcnow
 
 
 def test_parse_segment_id():
     assert parse_segment_id("https://www.strava.com/segments/5947945") == 5947945
     assert parse_segment_id("strava.com/segments/123?filter=overall") == 123
-    assert parse_segment_id(" 42 ") == 42
+    assert parse_segment_id("42") == 42
     with pytest.raises(DomainError):
         parse_segment_id("https://strava.app.link/xyz")
 
 
-def test_starred_sync_adds_runs_only_and_unstars(session):
+def test_add_several_links(session):
     api = FakeApi()
-    api.starred = [summary(1), summary(2, activity_type="Ride")]
-    assert asyncio.run(sync_starred(session, api))
-    assert session.get(Segment, 1).starred and session.get(Segment, 2) is None
-
-    api.starred = []
-    asyncio.run(sync_starred(session, api))
-    assert not session.get(Segment, 1).starred
-
-
-def test_activity_sync_imports_segments_and_resumes(session, monkeypatch):
-    monkeypatch.setattr("app.library.PAGE_SIZE", 2)
-    api = FakeApi(budget=1)  # list one page, then rate limited
-    api.activity_list = [activity(10, 1), activity(11, 2, "Ride"), activity(12, 3), activity(13, 4)]
-    api.activity_details = {
-        10: {"segment_efforts": [{"segment": summary(1)}, {"segment": summary(2)}]},
-        12: {
-            "segment_efforts": [
-                {"segment": summary(2)},
-                {"segment": summary(3, activity_type="Ride")},
-            ]
-        },
-        13: {"segment_efforts": [{"segment": summary(4)}]},
-    }
-    assert not asyncio.run(sync_activity_list(session, api))
-    assert [a.id for a in session.exec(select(Activity)).all()] == [10]  # the ride is skipped
-
-    api.budget = 1000  # next window: continues after the last listed activity
-    assert asyncio.run(sync_activity_list(session, api))
-    assert sorted(a.id for a in session.exec(select(Activity)).all()) == [10, 12, 13]
-
-    progress = SyncProgress()
-    assert asyncio.run(import_activities(session, api, progress))
-    assert sorted(s.id for s in session.exec(select(Segment)).all()) == [1, 2, 4]
-    assert progress.activities_imported_now == 3
-    counts = library_counts(session)
-    assert counts["runs"] == counts["runs_imported"] == 3 and counts["segments"] == 3
+    api.details = {7: details(7, kom="3:20"), 8: details(8, activity_type="Ride"), 10: details(10)}
+    text = """https://www.strava.com/segments/7, https://www.strava.com/segments/7?x=1
+        strava.com/segments/8 9 hello 10"""
+    result = asyncio.run(add_segments(session, api, text))
+    assert result.added == ["Seg 7", "Seg 10"] and result.duplicates == []
+    assert [f.link for f in result.failed] == ["strava.com/segments/8", "9", "hello"]
+    assert session.get(SegmentDetails, 7).kom_time == 200
 
     calls = api.calls
-    assert asyncio.run(import_activities(session, api, progress))
-    assert api.calls == calls  # nothing left to import
+    assert asyncio.run(add_segments(session, api, "7")).duplicates == ["Seg 7"]
+    assert api.calls == calls  # already known: no Strava call
 
 
-def test_add_segment_by_link(session):
+def test_add_stops_at_rate_limit_but_keeps_what_was_added(session):
+    api = FakeApi(budget=1)
+    api.details = {1: details(1), 2: details(2)}
+    result = asyncio.run(add_segments(session, api, "1 2"))
+    assert result.added == ["Seg 1"]
+    assert result.failed[0].link == "2" and "rate limit" in result.failed[0].reason
+
+
+def test_sync_refreshes_times_and_resumes_after_rate_limit(session):
     api = FakeApi()
-    api.details[7] = details(7, kom="3:20")
-    seg = asyncio.run(add_segment(session, api, "https://www.strava.com/segments/7"))
-    assert seg.kom_time == 200 and seg.details_fetched_at is not None
+    for i in (1, 2, 3):
+        api.details[i] = details(i, kom="5:00")
+        asyncio.run(add_segments(session, api, str(i)))
 
-    api.details[8] = details(8, activity_type="Ride")
-    with pytest.raises(DomainError, match="not a running segment"):
-        asyncio.run(add_segment(session, api, "8"))
-    with pytest.raises(DomainError):
-        asyncio.run(add_segment(session, api, "9"))  # unknown
+    api.details = {1: details(1, kom="4:30", pr=310, efforts=1), 3: details(3, kom="4:00")}
+    api.calls, api.budget = 0, 1
+    progress = SyncProgress([1, 2, 99, 3])  # 2: gone from Strava, 99: removed by me
+    assert not asyncio.run(refresh_segments(session, api, progress))
+    assert progress.pending == [2, 99, 3]
+    seg = session.get(SegmentDetails, 1)
+    assert (seg.kom_time, seg.pr_time, seg.my_effort_count) == (270, 310, 1)
+
+    api.budget = 1000
+    assert asyncio.run(refresh_segments(session, api, progress))
+    assert session.get(SegmentDetails, 2) is None and session.get(SavedSegment, 2).gone
+    assert session.get(SegmentDetails, 99) is None
+    assert session.get(SegmentDetails, 3).kom_time == 240
+
+    api.details[2] = details(2)  # public again
+    assert asyncio.run(refresh_segments(session, api, SyncProgress([2])))
+    assert session.get(SegmentDetails, 2) and not session.get(SavedSegment, 2).gone
+
+
+def add_with_age(session, segment_id, **age):
+    session.add(SavedSegment(id=segment_id))
+    session.add(SegmentDetails(id=segment_id, fetched_at=utcnow() - timedelta(**age)))
+    session.commit()
+
+
+def test_data_is_refreshed_then_deleted_before_7_days(session):
+    add_with_age(session, 1, days=1)
+    add_with_age(session, 2, days=6, hours=1)
+    add_with_age(session, 3, days=6, hours=23, minutes=30)
+    session.add(SavedSegment(id=4))
+    session.add(SavedSegment(id=5, gone=True))
+    session.commit()
+    assert ids_to_refresh(session, only_due=True) == [4, 3, 2]
+    assert sorted(ids_to_refresh(session, only_due=False)) == [1, 2, 3, 4, 5]
+
+    delete_expired(session)
+    assert [s.id for s in session.exec(select(SegmentDetails))] == [1, 2]
+    assert len(session.exec(select(SavedSegment)).all()) == 5  # my list stays
+
+
+def test_disconnecting_deletes_strava_data_only(session):
+    add_with_age(session, 1, days=1)
+    session.add(SavedSegment(id=2, gone=True))
+    session.commit()
+    delete_strava_data(session)
+    assert session.exec(select(SegmentDetails)).all() == []
+    assert [(s.id, s.gone) for s in session.exec(select(SavedSegment))] == [(1, False), (2, False)]
+
+
+def test_remove_segment(session):
+    add_with_age(session, 1, days=1)
+    remove_segment(session, 1)
+    assert session.get(SavedSegment, 1) is None and session.get(SegmentDetails, 1) is None
+
+
+def test_old_database_keeps_the_list(tmp_path):
+    engine = make_engine(f"sqlite:///{(tmp_path / 'old.db').as_posix()}")
+    with engine.begin() as connection:
+        connection.execute(text("CREATE TABLE segment (id INTEGER, added_at DATETIME, name TEXT)"))
+        connection.execute(
+            text("INSERT INTO segment VALUES (7, '2026-12-31 21:40:00.000000', 'x')")
+        )
+    init_db(engine)
+    init_db(engine)  # nothing left to do
+    with Session(engine) as session:
+        assert [s.id for s in session.exec(select(SavedSegment))] == [7]
+        assert ids_to_refresh(session, only_due=True) == [7]
+    engine.dispose()

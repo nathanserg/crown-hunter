@@ -9,6 +9,7 @@ from app import strava
 from app.config import Settings, get_settings
 from app.db import get_session
 from app.errors import DomainError
+from app.library import delete_strava_data, ids_to_refresh, syncer
 from app.schemas import AuthStatus
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -61,13 +62,19 @@ async def callback(
         # Without it Strava doesn't tell us my efforts on the segments
         return RedirectResponse(f"{home}?auth_error=missing_scope")
     await strava.exchange_code(session, settings, code, scope)
+    await syncer.stop()
+    delete_strava_data(session)  # it may come from another athlete
+    syncer.start(ids_to_refresh(session, only_due=False))
     response = RedirectResponse(home)
     response.delete_cookie(STATE_COOKIE)
     return response
 
 
 @router.post("/logout", status_code=204)
-def logout(session: SessionDep) -> None:
+async def logout(session: SessionDep) -> None:
+    """Disconnect, and delete all Strava data as its API policy asks."""
+    await syncer.stop()
+    delete_strava_data(session)
     token = strava.current_token(session)
     if token:
         session.delete(token)

@@ -2,8 +2,10 @@
 	import { stravaSegmentUrl, type Segment } from '#lib/api.ts';
 	import {
 		climbLabel,
+		formatDate,
 		formatDistance,
 		formatDuration,
+		formatElevation,
 		formatGap,
 		formatGrade,
 		formatPace
@@ -11,13 +13,15 @@
 
 	type Props = {
 		segments: Segment[];
+		emptyText: string;
 		selectedId: number | null;
 		hoveredId: number | null;
 		onselect: (id: number) => void;
 		onhover: (id: number | null) => void;
+		onremove: (segment: Segment) => void;
 	};
 
-	let { segments, selectedId, hoveredId, onselect, onhover }: Props = $props();
+	let { segments, emptyText, selectedId, hoveredId, onselect, onhover, onremove }: Props = $props();
 
 	type Column = {
 		key: string;
@@ -52,7 +56,7 @@
 			key: 'elev',
 			label: 'Elev.',
 			value: (s) => s.elev_gain_m,
-			show: (s) => `${Math.round(s.elev_gain_m)} m`
+			show: (s) => formatElevation(s.elev_gain_m)
 		},
 		{
 			key: 'cat',
@@ -93,18 +97,20 @@
 			show: (s) => formatGap(s.gap_pct)
 		},
 		{
-			key: 'from',
-			label: 'From pin',
-			value: (s) => s.from_pin_m,
-			show: (s) => formatDistance(s.from_pin_m)
+			key: 'updated',
+			label: 'Updated',
+			title: 'When the times were last read from Strava',
+			value: (s) => s.updated_at,
+			show: (s) => formatDate(s.updated_at)
 		}
 	];
 
-	let sortKey = $state('from');
+	let sortKey = $state<string | null>(null); // null: as received, last added first
 	let ascending = $state(true);
 
 	const sorted = $derived.by(() => {
-		const column = columns.find((c) => c.key === sortKey)!;
+		const column = columns.find((c) => c.key === sortKey);
+		if (!column) return segments;
 		return [...segments].sort((a, b) => {
 			const va = column.value(a);
 			const vb = column.value(b);
@@ -131,7 +137,9 @@
 </script>
 
 {#if segments.length === 0}
-	<p class="p-6 text-sm text-zinc-500">No segments to show. Drop a pin on the map and search.</p>
+	<p class="p-6 text-sm text-zinc-500">
+		{emptyText}
+	</p>
 {:else}
 	<table class="w-full text-sm">
 		<thead class="sticky top-0 z-10 bg-zinc-900 text-xs text-zinc-400">
@@ -190,7 +198,7 @@
 							{column.show(seg)}
 						</td>
 					{/each}
-					<td class="px-3 py-1.5 text-right">
+					<td class="px-3 py-1.5 text-right whitespace-nowrap">
 						<a
 							href={stravaSegmentUrl(seg.id)}
 							target="_blank"
@@ -200,6 +208,17 @@
 						>
 							View on Strava
 						</a>
+						<button
+							class="ml-3 text-xs text-zinc-500 hover:text-rose-400"
+							aria-label="Remove {seg.name}"
+							title="Remove from my segments"
+							onclick={(e) => {
+								e.stopPropagation();
+								onremove(seg);
+							}}
+						>
+							Remove
+						</button>
 					</td>
 				</tr>
 			{/each}

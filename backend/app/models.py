@@ -2,8 +2,6 @@ from datetime import UTC, datetime
 
 from sqlmodel import Field, SQLModel
 
-RUN = "Run"  # Strava's activity_type for running segments
-
 
 def utcnow() -> datetime:
     return datetime.now(UTC)
@@ -21,43 +19,25 @@ class StravaToken(SQLModel, table=True):
     scope: str = ""
 
 
-class Activity(SQLModel, table=True):
-    """One of my runs. Its segment efforts feed the segment library."""
+class SavedSegment(SQLModel, table=True):
+    """A segment I collected. Only what I typed in is kept for good: its number."""
 
     id: int = Field(primary_key=True)
-    name: str
-    sport_type: str
-    start_date: datetime = Field(index=True)
-    imported_at: datetime | None = None  # segments read from it
-
-
-class SyncCursor(SQLModel, table=True):
-    """How far a sync got (e.g. date of the last listed activity, unix seconds)."""
-
-    name: str = Field(primary_key=True)
-    value: int
-
-
-class Segment(SQLModel, table=True):
-    """The segment library: segments from my runs, my starred ones and pasted links."""
-
-    id: int = Field(primary_key=True)
-    activity_type: str = Field(index=True)  # "Run", "Ride"...
-    name: str
-    distance: float  # metres
-    avg_grade: float  # %
-    elev_difference: float  # metres, highest minus lowest point
-    climb_category: int  # 0 = not categorised ... 5 = HC
-    start_lat: float = Field(index=True)
-    start_lng: float = Field(index=True)
-    end_lat: float
-    end_lng: float
-    polyline: str  # Google encoded polyline ("" until the details are fetched)
-    starred: bool = False
     added_at: datetime = Field(default_factory=utcnow)
+    gone: bool = False  # Strava didn't know it (deleted or private) at the last sync
 
-    # Filled by the segment details call (one API call per segment)
-    details_fetched_at: datetime | None = None
+
+class SegmentDetails(SQLModel, table=True):
+    """What Strava says about a segment. Its API policy allows caching this for 7 days at
+    most: see app/library.py for the refresh and the deletion."""
+
+    id: int = Field(primary_key=True)  # same as SavedSegment.id
+    fetched_at: datetime = Field(default_factory=utcnow, index=True)
+    name: str = ""
+    distance: float = 0  # metres
+    avg_grade: float = 0  # %
+    climb_category: int = 0  # 0 = not categorised ... 5 = HC
+    polyline: str = ""  # Google encoded polyline
     total_elevation_gain: float | None = None
     max_grade: float | None = None
     hazardous: bool | None = None

@@ -1,13 +1,13 @@
 # CrownHunter
 
-Find Strava running segments around a pin on the map, filter them, and spot the KOMs worth
-chasing.
+Collect the Strava running segments I want to hunt, see them on a map, and compare my times
+with the KOMs.
 
 ## Layout
-- `backend/` – FastAPI + SQLite (SQLModel). Talks to Strava and caches everything it gets.
+- `backend/` – FastAPI + SQLite (SQLModel). Talks to Strava and stores the collection.
 - `frontend/` – SvelteKit single-page app (Tailwind, Leaflet).
-- `data/crown-hunter.db` – the database (git-ignored). It's mostly a cache: deleting it is
-  safe, you'll just have to connect to Strava again.
+- `data/crown-hunter.db` – the database (git-ignored). It holds the list of segments you
+  collected, and a 7-day cache of their Strava data.
 
 ## First-time setup
 
@@ -30,28 +30,39 @@ Click **Connect with Strava** and keep every permission box ticked: CrownHunter 
 *View data about your activities* to know your PRs.
 
 ## How it works
-Since September 2026 Strava no longer lets personal apps search segments by area (the
-`/segments/explore` endpoint needs an "Extended Access" approval). So CrownHunter keeps its
-own **segment library** in SQLite and searches that:
+1. **Find segments on Strava**, with its own map and filters.
+2. **Paste their links** in CrownHunter, one or many at a time
+   (`https://www.strava.com/segments/12345`, or just the number). Short `strava.app.link`
+   links don't work: open them and copy the address.
+3. **Look at them** on the map and in the table. Click a column to sort, or a segment to see
+   its details.
+4. **Sync with Strava** refreshes the KOM and your times right away. The backend also does it
+   by itself for data older than 6 days.
 
-- **Your runs:** *Sync with Strava* reads every run's segment efforts. It costs one API call
-  per run, so the first import of a long history takes a while. It runs in the background,
-  pauses at Strava's rate limit and continues by itself. Later syncs only read new runs.
-- **Your starred segments:** star segments you'd like to hunt in the Strava app or website
-  (Premium lets you explore segments on the map there), then sync.
-- **A pasted link:** `https://www.strava.com/segments/12345` in the Add box.
+Adding or refreshing a segment costs one Strava call. Strava allows about **100 read calls
+per 15 minutes and 1,000 per day**. If a sync reaches the limit, it waits for the reset and
+continues by itself, as long as the backend keeps running.
 
-A search keeps the library segments that start inside the circle and pass the filters. It
-then fetches each one's details (KOM, your best time, number of athletes): one call per
-segment, cached for 7 days.
+### What is kept
+Strava's [API policy](https://www.strava.com/legal/api_policy) allows keeping its data for
+7 days at most. So:
+- **Kept for good:** the numbers of the segments you collected.
+- **Kept 7 days at most:** everything else (names, map lines, KOMs, your times). It is
+  refreshed after 6 days while the backend runs. If the app was off for longer, old data is
+  deleted at the next start, then fetched again.
+- **Deleted at once:** the data of a segment that is gone from Strava, and all Strava data
+  when you click *Disconnect*. Your list stays.
 
-Strava allows about **100 read calls per 15 minutes and 1,000 per day**. The background sync
-leaves 25 calls per 15 minutes free for searches. If a search hits the limit, you get the
-results found so far, and searching again after the reset finishes the job.
+**Backup:** use *Copy my links* and save the text somewhere. Don't copy the database: it
+contains Strava data. To restore, paste the links back.
 
 Good to know:
-- Segments you've never run only show up if you starred them or pasted their link.
+- Starred segments and your runs are not imported: only the links you paste.
+- Your times are your PR, its date and your number of attempts, not every past effort.
+- A segment that is gone from Strava is listed in the side panel until you remove it.
 - "KOM" is Strava's best time for men (on runs, Strava calls it the CR).
+- Strava no longer lets personal apps search segments by area (since September 2026,
+  `/segments/explore` needs an "Extended Access" approval).
 - New Strava API apps allow a single athlete (you) until Strava reviews them.
 
 ## Production (mini PC)
