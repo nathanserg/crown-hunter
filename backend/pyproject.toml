@@ -1,7 +1,7 @@
 [project]
 name = "crown-hunter-backend"
 version = "0.1.0"
-description = "API for CrownHunter: find Strava segments around a pin"
+description = "API for CrownHunter: a collection of Strava segments and their KOMs"
 requires-python = ">=3.12"
 dependencies = [
     "fastapi[standard]>=0.115",

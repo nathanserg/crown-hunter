@@ -7,7 +7,7 @@ from app.config import FRONTEND_BUILD_DIR
 from app.db import init_db
 from app.errors import DomainError
 from app.library import resume_pending_sync, syncer
-from app.routers import auth, library, search
+from app.routers import auth, library
 
 
 @asynccontextmanager
@@ -20,7 +20,7 @@ async def lifespan(_app: FastAPI):
 
 app = FastAPI(title="CrownHunter", lifespan=lifespan)
 
-for module in (auth, library, search):
+for module in (auth, library):
     app.include_router(module.router, prefix="/api")
 
 

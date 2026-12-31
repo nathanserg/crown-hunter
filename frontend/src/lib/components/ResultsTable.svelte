@@ -91,20 +91,15 @@
 			title: 'My PR compared with the KOM',
 			value: (s) => s.gap_pct,
 			show: (s) => formatGap(s.gap_pct)
-		},
-		{
-			key: 'from',
-			label: 'From pin',
-			value: (s) => s.from_pin_m,
-			show: (s) => formatDistance(s.from_pin_m)
 		}
 	];
 
-	let sortKey = $state('from');
+	let sortKey = $state<string | null>(null); // null: as received, last added first
 	let ascending = $state(true);
 
 	const sorted = $derived.by(() => {
-		const column = columns.find((c) => c.key === sortKey)!;
+		const column = columns.find((c) => c.key === sortKey);
+		if (!column) return segments;
 		return [...segments].sort((a, b) => {
 			const va = column.value(a);
 			const vb = column.value(b);
@@ -131,7 +126,9 @@
 </script>
 
 {#if segments.length === 0}
-	<p class="p-6 text-sm text-zinc-500">No segments to show. Drop a pin on the map and search.</p>
+	<p class="p-6 text-sm text-zinc-500">
+		No segments yet. Paste a Strava segment link to add your first one.
+	</p>
 {:else}
 	<table class="w-full text-sm">
 		<thead class="sticky top-0 z-10 bg-zinc-900 text-xs text-zinc-400">

@@ -8,10 +8,9 @@ from sqlmodel import Session
 from app import strava
 from app.config import Settings, get_settings
 from app.db import get_session
-from app.geo import Circle
 from app.library import add_segment, library_counts, syncer
 from app.schemas import AddSegmentRequest, LibraryStatus, SegmentOut
-from app.search import to_out
+from app.segments import list_segments, to_out
 
 router = APIRouter(prefix="/library", tags=["library"])
 
@@ -43,6 +42,11 @@ async def sync(
     return status(session)
 
 
+@router.get("/segments")
+def segments(session: SessionDep) -> list[SegmentOut]:
+    return list_segments(session)
+
+
 @router.post("/segments")
 async def add(
     body: AddSegmentRequest,
@@ -53,4 +57,4 @@ async def add(
     token = await strava.valid_access_token(session, settings)
     async with httpx.AsyncClient() as http:
         seg = await add_segment(session, strava.StravaApi(http, token), body.link)
-    return to_out(seg, Circle(seg.start_lat, seg.start_lng, 0))
+    return to_out(seg)

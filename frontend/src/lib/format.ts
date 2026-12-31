@@ -13,16 +13,6 @@ export function formatPace(secondsPerKm: number | null): string {
 	return secondsPerKm == null ? '–' : `${formatDuration(secondsPerKm)} /km`;
 }
 
-/** "4:30" or "4" (minutes) -> seconds per km; null when empty or invalid. */
-export function parsePace(text: string): number | null {
-	const t = text.trim();
-	if (!t) return null;
-	const match = /^(\d{1,2})(?::(\d{1,2}))?$/.exec(t);
-	if (!match) return null;
-	const seconds = Number(match[2] ?? 0);
-	return seconds < 60 ? Number(match[1]) * 60 + seconds : null;
-}
-
 export function formatDistance(metres: number): string {
 	return metres < 1000 ? `${Math.round(metres)} m` : `${(metres / 1000).toFixed(2)} km`;
 }

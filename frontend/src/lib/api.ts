@@ -16,30 +16,6 @@ export type AuthStatus = {
 	rate_limit: RateLimit;
 };
 
-export type RunStatus = 'any' | 'done' | 'not_done';
-
-export type SearchFilters = {
-	min_distance_m: number | null;
-	max_distance_m: number | null;
-	min_grade: number | null;
-	max_grade: number | null;
-	min_elev_gain_m: number | null;
-	max_elev_gain_m: number | null;
-	climb_categories: number[] | null;
-	hide_hazardous: boolean;
-	min_kom_pace_s_per_km: number | null;
-	max_kom_pace_s_per_km: number | null;
-	run_status: RunStatus;
-	max_gap_pct: number | null;
-};
-
-export type SearchRequest = {
-	lat: number;
-	lng: number;
-	radius_m: number;
-	filters: SearchFilters;
-};
-
 export type Segment = {
 	id: number;
 	name: string;
@@ -50,11 +26,7 @@ export type Segment = {
 	elev_gain_m: number;
 	climb_category: number;
 	hazardous: boolean | null;
-	start_lat: number;
-	start_lng: number;
 	polyline: string;
-	from_pin_m: number;
-	has_details: boolean;
 	kom_time_s: number | null;
 	kom_pace_s_per_km: number | null;
 	effort_count: number | null;
@@ -63,16 +35,6 @@ export type Segment = {
 	pr_date: string | null;
 	my_effort_count: number | null;
 	gap_pct: number | null;
-};
-
-export type SearchResponse = {
-	segments: Segment[];
-	complete: boolean;
-	details_pending: number;
-	in_area: number;
-	library_size: number;
-	api_calls: number;
-	rate_limit: RateLimit;
 };
 
 export type LibraryStatus = {
@@ -123,11 +85,10 @@ function errorMessage(detail: unknown, status: number): string {
 export const getStatus = () => call<AuthStatus>('/api/auth/status');
 export const logout = () => call<void>('/api/auth/logout', { method: 'POST' });
 export const getLibrary = () => call<LibraryStatus>('/api/library');
+export const getSegments = () => call<Segment[]>('/api/library/segments');
 export const startSync = () => call<LibraryStatus>('/api/library/sync', { method: 'POST' });
 export const addSegment = (link: string) =>
 	call<Segment>('/api/library/segments', { method: 'POST', body: JSON.stringify({ link }) });
-export const searchSegments = (request: SearchRequest) =>
-	call<SearchResponse>('/api/search', { method: 'POST', body: JSON.stringify(request) });
 
 /** Full page navigation: the backend redirects to Strava's consent page. */
 export const LOGIN_URL = '/api/auth/login';

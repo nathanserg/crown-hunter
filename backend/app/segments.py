@@ -1,0 +1,95 @@
+"""Reading Strava's segment details and presenting the collection."""
+
+from typing import Any
+
+from sqlmodel import Session, col, select
+
+from app.models import Segment, utcnow
+from app.schemas import SegmentOut
+
+
+def list_segments(session: Session) -> list[SegmentOut]:
+    """The whole collection, last added first."""
+    rows = session.exec(select(Segment).order_by(col(Segment.added_at).desc())).all()
+    return [to_out(seg) for seg in rows]
+
+
+def apply_details(seg: Segment, data: dict[str, Any]) -> None:
+    seg.name = data.get("name") or seg.name
+    seg.distance = data.get("distance") or seg.distance
+    seg.avg_grade = data.get("average_grade", seg.avg_grade)
+    seg.max_grade = data.get("maximum_grade")
+    seg.total_elevation_gain = data.get("total_elevation_gain")
+    seg.climb_category = data.get("climb_category", seg.climb_category)
+    seg.hazardous = data.get("hazardous")
+    seg.city = data.get("city")
+    if polyline := (data.get("map") or {}).get("polyline"):
+        seg.polyline = polyline
+    xoms = data.get("xoms") or {}
+    seg.kom_raw = xoms.get("kom")
+    seg.kom_time = parse_duration(xoms.get("kom"))
+    seg.qom_time = parse_duration(xoms.get("qom"))
+    seg.overall_time = parse_duration(xoms.get("overall"))
+    seg.effort_count = data.get("effort_count")
+    seg.athlete_count = data.get("athlete_count")
+    stats = data.get("athlete_segment_stats") or {}
+    seg.pr_time = stats.get("pr_elapsed_time")
+    seg.pr_date = stats.get("pr_date")
+    seg.my_effort_count = stats.get("effort_count") or 0
+    seg.details_fetched_at = utcnow()
+
+
+def parse_duration(text: str | None) -> int | None:
+    """Strava writes KOM times like "4:56", "1:02:03" or "56s"."""
+    if not text:
+        return None
+    text = text.strip().lower().removesuffix("s")
+    try:
+        seconds = 0
+        for part in text.split(":"):
+            seconds = seconds * 60 + int(part)
+    except ValueError:
+        return None
+    return seconds
+
+
+def elev_gain(seg: Segment) -> float:
+    if seg.total_elevation_gain is not None:
+        return seg.total_elevation_gain
+    return max(seg.elev_difference, 0)
+
+
+def kom_pace(seg: Segment) -> float | None:
+    """Seconds per km."""
+    if seg.kom_time is None or seg.distance <= 0:
+        return None
+    return seg.kom_time / seg.distance * 1000
+
+
+def gap_pct(seg: Segment) -> float | None:
+    if seg.pr_time is None or not seg.kom_time:
+        return None
+    return (seg.pr_time - seg.kom_time) / seg.kom_time * 100
+
+
+def to_out(seg: Segment) -> SegmentOut:
+    return SegmentOut(
+        id=seg.id,
+        name=seg.name,
+        city=seg.city,
+        distance_m=seg.distance,
+        avg_grade=seg.avg_grade,
+        max_grade=seg.max_grade,
+        elev_gain_m=elev_gain(seg),
+        climb_category=seg.climb_category,
+        hazardous=seg.hazardous,
+        polyline=seg.polyline,
+        kom_time_s=seg.kom_time,
+        kom_pace_s_per_km=kom_pace(seg),
+        effort_count=seg.effort_count,
+        athlete_count=seg.athlete_count,
+        pr_time_s=seg.pr_time,
+        pr_date=seg.pr_date,
+        my_effort_count=seg.my_effort_count,
+        gap_pct=gap_pct(seg),
+    )

@@ -15,7 +15,7 @@ from app.config import get_settings
 from app.db import get_engine
 from app.errors import DomainError
 from app.models import RUN, Activity, Segment, SyncCursor, utcnow
-from app.search import apply_details
+from app.segments import apply_details
 from app.strava import NotFound, StravaApi, current_token, limiter, valid_access_token
 
 log = logging.getLogger(__name__)
