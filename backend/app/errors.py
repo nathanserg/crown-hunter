@@ -10,3 +10,7 @@ class DomainError(Exception):
 class NotConnected(DomainError):
     def __init__(self, message: str = "Not connected to Strava"):
         super().__init__(message, 401)
+
+
+class Forbidden(DomainError):
+    """Strava doesn't let us see this."""

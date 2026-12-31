@@ -1,4 +1,4 @@
-"""Talking to Strava: OAuth tokens, rate limits and the API call we use."""
+"""Talking to Strava: OAuth tokens, rate limits and the two API calls we use."""
 
 import time
 from collections.abc import Mapping
@@ -9,7 +9,7 @@ import httpx
 from sqlmodel import Session, select
 
 from app.config import Settings
-from app.errors import DomainError, NotConnected
+from app.errors import DomainError, Forbidden, NotConnected
 from app.models import StravaToken
 
 STRAVA_URL = "https://www.strava.com"
@@ -169,7 +169,7 @@ class NotFound(Exception):
 
 
 class StravaApi:
-    """The API call we use. It returns None when the rate limit is reached.
+    """The API calls we use. They return None when the rate limit is reached.
 
     `reserve`: calls to leave free in each window (the background sync keeps some for
     adding segments)."""
@@ -207,9 +207,18 @@ class StravaApi:
             )
         if response.status_code == 404:
             raise NotFound(path)
+        if response.status_code == 403:
+            raise Forbidden(f"Strava does not allow access to {path}", 502)
         if response.status_code != 200:
             raise DomainError(f"Strava error {response.status_code} on {path}", 502)
         return response.json()
 
     async def segment(self, segment_id: int) -> dict[str, Any] | None:
         return await self._get(f"/segments/{segment_id}")
+
+    async def streams(self, segment_id: int) -> dict[str, Any] | list | None:
+        """The elevation profile: distance and altitude at each point."""
+        return await self._get(
+            f"/segments/{segment_id}/streams",
+            {"keys": "distance,altitude", "key_by_type": "true"},
+        )

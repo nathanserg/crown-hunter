@@ -20,11 +20,15 @@ class StravaToken(SQLModel, table=True):
 
 
 class SavedSegment(SQLModel, table=True):
-    """A segment I collected. Only what I typed in is kept for good: its number."""
+    """A segment I collected. Only what I typed in is kept for good: its number
+    and my ticks."""
 
     id: int = Field(primary_key=True)
     added_at: datetime = Field(default_factory=utcnow)
     gone: bool = False  # Strava didn't know it (deleted or private) at the last sync
+    all_out: bool = False  # my PR was a real effort: it can tell my level
+    trail: bool = False
+    technical: bool = False
 
 
 class SegmentDetails(SQLModel, table=True):
@@ -38,6 +42,7 @@ class SegmentDetails(SQLModel, table=True):
     avg_grade: float = 0  # %
     climb_category: int = 0  # 0 = not categorised ... 5 = HC
     polyline: str = ""  # Google encoded polyline
+    flat_distance: float = 0  # metres on the flat that would cost the same effort
     total_elevation_gain: float | None = None
     max_grade: float | None = None
     hazardous: bool | None = None

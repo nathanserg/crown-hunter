@@ -5,7 +5,9 @@ from typing import Any
 
 from sqlmodel import Session, col, select
 
+from app import analysis, predictor
 from app.models import SavedSegment, SegmentDetails, utcnow
+from app.predictor import Effort
 from app.schemas import MissingSegment, SegmentList, SegmentOut
 
 
@@ -16,9 +18,13 @@ def list_segments(session: Session) -> SegmentList:
         .join(SegmentDetails, col(SegmentDetails.id) == SavedSegment.id, isouter=True)
         .order_by(col(SavedSegment.added_at).desc())
     ).all()
+    known = [(saved, details) for saved, details in rows if details]
+    references = analysis.references(known)
+    efforts = list(references.values())
     return SegmentList(
-        segments=[to_out(details) for _, details in rows if details],
-        missing=[MissingSegment(id=s.id, gone=s.gone) for s, details in rows if not details],
+        accuracy=analysis.accuracy(references),
+        segments=[to_out(saved, details, efforts) for saved, details in known],
+        missing=[MissingSegment(**s.model_dump()) for s, details in rows if not details],
     )
 
 
@@ -44,7 +50,30 @@ def apply_details(seg: SegmentDetails, data: dict[str, Any]) -> None:
     seg.pr_time = stats.get("pr_elapsed_time")
     seg.pr_date = stats.get("pr_date")
     seg.my_effort_count = stats.get("effort_count") or 0
+    seg.flat_distance = flat_distance(seg, data.get("profile"))
     seg.fetched_at = utcnow()
+
+
+def flat_distance(seg: SegmentDetails, profile: tuple[list, list] | None) -> float:
+    """From the elevation profile, else estimated from the totals."""
+    if profile:
+        try:
+            return predictor.flat_distance_from_profile(*profile, seg.distance)
+        except ValueError:
+            pass
+    net = seg.avg_grade / 100 * seg.distance
+    gain = max(seg.total_elevation_gain or 0, net, 0)
+    return predictor.flat_distance(seg.distance, gain, gain - net)
+
+
+def read_profile(streams: dict[str, Any] | list) -> tuple[list, list] | None:
+    """(distances, altitudes). Strava documents an object keyed by type but shows a list."""
+    if isinstance(streams, list):
+        streams = {s["type"]: s for s in streams}
+    try:
+        return streams["distance"]["data"], streams["altitude"]["data"]
+    except KeyError:
+        return None
 
 
 def parse_duration(text: str | None) -> int | None:
@@ -74,9 +103,12 @@ def gap_pct(seg: SegmentDetails) -> float | None:
     return (seg.pr_time - seg.kom_time) / seg.kom_time * 100
 
 
-def to_out(seg: SegmentDetails) -> SegmentOut:
+def to_out(saved: SavedSegment, seg: SegmentDetails, efforts: list[Effort]) -> SegmentOut:
     return SegmentOut(
         id=seg.id,
+        all_out=saved.all_out,
+        trail=saved.trail,
+        technical=saved.technical,
         name=seg.name,
         city=seg.city,
         distance_m=seg.distance,
@@ -95,4 +127,5 @@ def to_out(seg: SegmentDetails) -> SegmentOut:
         my_effort_count=seg.my_effort_count,
         updated_at=seg.fetched_at.replace(tzinfo=UTC),  # SQLite drops the timezone
         gap_pct=gap_pct(seg),
+        prediction=analysis.predict(saved, seg, efforts),
     )

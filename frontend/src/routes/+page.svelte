@@ -6,10 +6,14 @@
 		LOGIN_URL,
 		logout,
 		removeSegment,
+		saveTicks,
+		type Accuracy,
 		type AuthStatus,
 		type MissingSegment,
-		type Segment
+		type Segment,
+		type Ticks
 	} from '#lib/api.ts';
+	import AccuracyPanel from '#lib/components/AccuracyPanel.svelte';
 	import LibraryPanel from '#lib/components/LibraryPanel.svelte';
 	import ResultsTable from '#lib/components/ResultsTable.svelte';
 	import SegmentDetails from '#lib/components/SegmentDetails.svelte';
@@ -24,6 +28,7 @@
 	let status = $state<AuthStatus | null>(null);
 	let segments = $state.raw<Segment[]>([]);
 	let missing = $state.raw<MissingSegment[]>([]);
+	let accuracy = $state.raw<Accuracy | null>(null);
 	let message = $state<string | null>(null); // an error to show
 	let selectedId = $state<number | null>(null);
 	let hoveredId = $state<number | null>(null);
@@ -62,7 +67,7 @@
 
 	async function loadSegments() {
 		try {
-			({ segments, missing } = await getSegments());
+			({ segments, missing, accuracy } = await getSegments());
 			if (!segments.some((s) => s.id === selectedId)) selectedId = null;
 		} catch (e) {
 			message = `Could not load your segments: ${(e as Error).message}`;
@@ -72,6 +77,16 @@
 	async function disconnect() {
 		await logout();
 		await Promise.all([refreshStatus(), loadSegments()]);
+	}
+
+	async function tick(id: number, ticks: Partial<Ticks>) {
+		message = null;
+		try {
+			await saveTicks(id, ticks);
+		} catch (e) {
+			message = `Could not save it: ${(e as Error).message}`;
+		}
+		await loadSegments();
 	}
 
 	async function remove(id: number) {
@@ -144,6 +159,9 @@
 					onchange={() => Promise.all([loadSegments(), refreshStatus()])}
 					onremove={remove}
 				/>
+				{#if accuracy && segments.length}
+					<AccuracyPanel {accuracy} {segments} onselect={(id) => select(id, true)} />
+				{/if}
 			{/if}
 		</div>
 
@@ -187,7 +205,7 @@
 				/>
 			</div>
 			{#if selected}
-				<SegmentDetails segment={selected} onclose={() => (selectedId = null)} />
+				<SegmentDetails segment={selected} onclose={() => (selectedId = null)} ontick={tick} />
 			{/if}
 		</div>
 	</main>

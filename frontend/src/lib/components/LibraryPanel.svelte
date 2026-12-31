@@ -3,6 +3,7 @@
 	import {
 		addSegments,
 		getLibrary,
+		linkWithTicks,
 		startSync,
 		stravaSegmentUrl,
 		type AddResult,
@@ -85,7 +86,7 @@
 	async function copyLinks() {
 		message = null;
 		try {
-			await copyText([...segments, ...missing].map((s) => stravaSegmentUrl(s.id)).join('\n'));
+			await copyText([...segments, ...missing].map(linkWithTicks).join('\n'));
 			copied = true;
 			setTimeout(() => (copied = false), 2000);
 		} catch (e) {
@@ -176,7 +177,7 @@
 		<button
 			class="text-xs text-zinc-500 hover:text-zinc-200"
 			onclick={copyLinks}
-			title="Copy the link of every segment, to keep as a backup or paste back here"
+			title="Copy the link of every segment with your ticks, to keep as a backup or paste back here"
 		>
 			{copied ? 'Copied!' : 'Copy my links'}
 		</button>

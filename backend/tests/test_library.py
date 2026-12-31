@@ -17,13 +17,16 @@ from app.library import (
     parse_segment_id,
     refresh_segments,
     remove_segment,
+    update_ticks,
 )
 from app.models import SavedSegment, SegmentDetails, utcnow
+from app.schemas import Ticks
 
 
 def test_parse_segment_id():
     assert parse_segment_id("https://www.strava.com/segments/5947945") == 5947945
     assert parse_segment_id("strava.com/segments/123?filter=overall") == 123
+    assert parse_segment_id("https://www.strava.com/fr/segments/123") == 123
     assert parse_segment_id("42") == 42
     with pytest.raises(DomainError):
         parse_segment_id("https://strava.app.link/xyz")
@@ -45,7 +48,7 @@ def test_add_several_links(session):
 
 
 def test_add_stops_at_rate_limit_but_keeps_what_was_added(session):
-    api = FakeApi(budget=1)
+    api = FakeApi(budget=3)  # segment 1, and half of segment 2
     api.details = {1: details(1), 2: details(2)}
     result = asyncio.run(add_segments(session, api, "1 2"))
     assert result.added == ["Seg 1"]
@@ -59,7 +62,7 @@ def test_sync_refreshes_times_and_resumes_after_rate_limit(session):
         asyncio.run(add_segments(session, api, str(i)))
 
     api.details = {1: details(1, kom="4:30", pr=310, efforts=1), 3: details(3, kom="4:00")}
-    api.calls, api.budget = 0, 1
+    api.calls, api.budget = 0, 2  # two calls each
     progress = SyncProgress([1, 2, 99, 3])  # 2: gone from Strava, 99: removed by me
     assert not asyncio.run(refresh_segments(session, api, progress))
     assert progress.pending == [2, 99, 3]
@@ -125,4 +128,49 @@ def test_old_database_keeps_the_list(tmp_path):
     with Session(engine) as session:
         assert [s.id for s in session.exec(select(SavedSegment))] == [7]
         assert ids_to_refresh(session, only_due=True) == [7]
+    engine.dispose()
+
+
+def test_profile_gives_the_flat_distance(session):
+    api = FakeApi()
+    api.details = {i: details(i, average_grade=0, total_elevation_gain=0) for i in (1, 2, 3)}
+    hill = {"distance": [0, 500, 1000], "altitude": [0, 50, 0]}
+    api.profiles[1] = {name: {"data": data} for name, data in hill.items()}
+    api.profiles[2] = [{"type": name, "data": data} for name, data in hill.items()]
+    asyncio.run(add_segments(session, api, "1 2 3"))
+    one, two, no_profile = (session.get(SegmentDetails, i).flat_distance for i in (1, 2, 3))
+    assert one == two > 1100
+    assert no_profile == 1000
+
+
+def test_ticks_are_saved_and_copied_with_the_link(session):
+    api = FakeApi()
+    api.details = {1: details(1), 2: details(2)}
+    asyncio.run(add_segments(session, api, "strava.com/segments/1#all_out+trail 2"))
+    one, two = session.get(SavedSegment, 1), session.get(SavedSegment, 2)
+    assert (one.all_out, one.trail, one.technical) == (True, True, False)
+    assert not two.all_out
+    update_ticks(session, 1, Ticks(trail=False))
+    assert one.all_out and not one.trail
+    with pytest.raises(DomainError):
+        update_ticks(session, 3, Ticks(trail=True))
+
+
+def test_database_without_ticks_is_upgraded(tmp_path):
+    engine = make_engine(f"sqlite:///{(tmp_path / 'old.db').as_posix()}")
+    init_db(engine)
+    with Session(engine) as session:
+        add_with_age(session, 1, days=1)
+    with engine.begin() as connection:
+        for name in ("all_out", "trail", "technical"):
+            connection.execute(text(f"ALTER TABLE savedsegment DROP COLUMN {name}"))
+        connection.execute(text("ALTER TABLE segmentdetails DROP COLUMN flat_distance"))
+    init_db(engine)
+    with Session(engine) as session:
+        assert not session.get(SavedSegment, 1).all_out
+        assert ids_to_refresh(session, only_due=True) == [1]
+        update_ticks(session, 1, Ticks(all_out=True))
+    init_db(engine)
+    with Session(engine) as session:
+        assert session.get(SavedSegment, 1).all_out
     engine.dispose()
