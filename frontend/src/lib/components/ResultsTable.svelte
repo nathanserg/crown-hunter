@@ -2,8 +2,10 @@
 	import { stravaSegmentUrl, type Segment } from '#lib/api.ts';
 	import {
 		climbLabel,
+		formatDate,
 		formatDistance,
 		formatDuration,
+		formatElevation,
 		formatGap,
 		formatGrade,
 		formatPace
@@ -53,7 +55,7 @@
 			key: 'elev',
 			label: 'Elev.',
 			value: (s) => s.elev_gain_m,
-			show: (s) => (s.elev_gain_m == null ? '–' : `${Math.round(s.elev_gain_m)} m`)
+			show: (s) => formatElevation(s.elev_gain_m)
 		},
 		{
 			key: 'cat',
@@ -92,6 +94,13 @@
 			title: 'My PR compared with the KOM',
 			value: (s) => s.gap_pct,
 			show: (s) => formatGap(s.gap_pct)
+		},
+		{
+			key: 'updated',
+			label: 'Updated',
+			title: 'When the times were last read from Strava',
+			value: (s) => s.updated_at,
+			show: (s) => formatDate(s.updated_at)
 		}
 	];
 

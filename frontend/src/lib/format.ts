@@ -17,6 +17,16 @@ export function formatDistance(metres: number): string {
 	return metres < 1000 ? `${Math.round(metres)} m` : `${(metres / 1000).toFixed(2)} km`;
 }
 
+export function formatElevation(metres: number | null): string {
+	return metres == null ? '–' : `${Math.round(metres)} m`;
+}
+
+/** "9 Dec 2026", from an ISO date or date-time */
+export function formatDate(iso: string): string {
+	const date = new Date(iso.length === 10 ? `${iso}T00:00` : iso); // a bare date is a local day
+	return date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+}
+
 export function formatGrade(grade: number | null): string {
 	return grade == null ? '–' : `${grade.toFixed(1)} %`;
 }

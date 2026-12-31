@@ -27,6 +27,7 @@ def test_lists_collection_last_added_first(session):
     assert first.kom_pace_s_per_km == pytest.approx(240)
     assert first.gap_pct == pytest.approx(25)
     assert first.polyline == "detailed"
+    assert first.updated_at.tzinfo is not None
 
 
 def test_rate_limiter_windows():

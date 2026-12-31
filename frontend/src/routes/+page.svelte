@@ -11,6 +11,7 @@
 	} from '#lib/api.ts';
 	import LibraryPanel from '#lib/components/LibraryPanel.svelte';
 	import ResultsTable from '#lib/components/ResultsTable.svelte';
+	import SegmentDetails from '#lib/components/SegmentDetails.svelte';
 	import SegmentMap, { type Basemap } from '#lib/components/SegmentMap.svelte';
 
 	const BASEMAP_KEY = 'crown-hunter:basemap';
@@ -82,6 +83,7 @@
 		if (zoom) mapView?.focus(id);
 	}
 
+	const selected = $derived(segments.find((s) => s.id === selectedId));
 	const usage = $derived(status?.rate_limit);
 </script>
 
@@ -147,8 +149,8 @@
 				onbasemap={(b) => (basemap = b)}
 			/>
 		</div>
-		<div class="flex min-h-0 flex-[2] flex-col border-t border-zinc-800">
-			<div class="min-h-0 flex-1 overflow-auto">
+		<div class="flex min-h-0 flex-[2] border-t border-zinc-800">
+			<div class="min-w-0 flex-1 overflow-auto">
 				<ResultsTable
 					{segments}
 					{selectedId}
@@ -158,6 +160,9 @@
 					onremove={remove}
 				/>
 			</div>
+			{#if selected}
+				<SegmentDetails segment={selected} onclose={() => (selectedId = null)} />
+			{/if}
 		</div>
 	</main>
 </div>

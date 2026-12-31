@@ -1,5 +1,6 @@
 """Reading Strava's segment details and presenting the collection."""
 
+from datetime import UTC
 from typing import Any
 
 from sqlmodel import Session, col, select
@@ -85,5 +86,6 @@ def to_out(seg: Segment) -> SegmentOut:
         pr_time_s=seg.pr_time,
         pr_date=seg.pr_date,
         my_effort_count=seg.my_effort_count,
+        updated_at=seg.details_fetched_at.replace(tzinfo=UTC),  # SQLite drops the timezone
         gap_pct=gap_pct(seg),
     )

@@ -1,3 +1,5 @@
+from datetime import datetime
+
 from pydantic import BaseModel, Field
 
 
@@ -19,6 +21,7 @@ class SegmentOut(BaseModel):
     pr_time_s: int | None
     pr_date: str | None
     my_effort_count: int | None
+    updated_at: datetime  # when Strava was last asked
     gap_pct: float | None  # (my PR - KOM) / KOM
 
 

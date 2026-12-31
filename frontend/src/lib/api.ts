@@ -34,6 +34,7 @@ export type Segment = {
 	pr_time_s: number | null;
 	pr_date: string | null;
 	my_effort_count: number | null;
+	updated_at: string;
 	gap_pct: number | null;
 };
 
