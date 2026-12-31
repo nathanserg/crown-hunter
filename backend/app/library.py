@@ -45,7 +45,7 @@ def parse_segment_id(link: str) -> int:
         return int(link)
     if "strava.app.link" in link:
         raise DomainError("short links don't work: open it and copy the strava.com address")
-    match = re.search(r"strava\.com/segments/([0-9]{1,18})(?![0-9])", link)
+    match = re.search(r"strava\.com/(?:[a-zA-Z-]+/)?segments/([0-9]{1,18})(?![0-9])", link)
     if not match:
         raise DomainError("not a segment link like https://www.strava.com/segments/12345")
     return int(match.group(1))

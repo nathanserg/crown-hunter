@@ -24,6 +24,7 @@ from app.models import SavedSegment, SegmentDetails, utcnow
 def test_parse_segment_id():
     assert parse_segment_id("https://www.strava.com/segments/5947945") == 5947945
     assert parse_segment_id("strava.com/segments/123?filter=overall") == 123
+    assert parse_segment_id("https://www.strava.com/fr/segments/123") == 123
     assert parse_segment_id("42") == 42
     with pytest.raises(DomainError):
         parse_segment_id("https://strava.app.link/xyz")
