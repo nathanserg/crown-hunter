@@ -1,4 +1,4 @@
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class SegmentOut(BaseModel):
@@ -39,7 +39,6 @@ class AuthStatus(BaseModel):
 
 
 class LibraryStatus(BaseModel):
-    segments: int
     sync_running: bool
     sync_done: int  # segments refreshed so far...
     sync_total: int  # ...out of these
@@ -49,5 +48,16 @@ class LibraryStatus(BaseModel):
     rate_limit: RateLimitOut
 
 
-class AddSegmentRequest(BaseModel):
-    link: str  # https://www.strava.com/segments/123 or 123
+class AddSegmentsRequest(BaseModel):
+    links: str = Field(max_length=20_000)  # one or more links or segment numbers
+
+
+class FailedLink(BaseModel):
+    link: str
+    reason: str
+
+
+class AddResult(BaseModel):
+    added: list[str]  # segment names
+    duplicates: list[str]  # names of segments already in the collection
+    failed: list[FailedLink]

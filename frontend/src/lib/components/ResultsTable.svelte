@@ -15,9 +15,10 @@
 		hoveredId: number | null;
 		onselect: (id: number) => void;
 		onhover: (id: number | null) => void;
+		onremove: (segment: Segment) => void;
 	};
 
-	let { segments, selectedId, hoveredId, onselect, onhover }: Props = $props();
+	let { segments, selectedId, hoveredId, onselect, onhover, onremove }: Props = $props();
 
 	type Column = {
 		key: string;
@@ -187,7 +188,7 @@
 							{column.show(seg)}
 						</td>
 					{/each}
-					<td class="px-3 py-1.5 text-right">
+					<td class="px-3 py-1.5 text-right whitespace-nowrap">
 						<a
 							href={stravaSegmentUrl(seg.id)}
 							target="_blank"
@@ -197,6 +198,17 @@
 						>
 							View on Strava
 						</a>
+						<button
+							class="ml-3 text-xs text-zinc-500 hover:text-rose-400"
+							aria-label="Remove {seg.name}"
+							title="Remove from my segments"
+							onclick={(e) => {
+								e.stopPropagation();
+								onremove(seg);
+							}}
+						>
+							Remove
+						</button>
 					</td>
 				</tr>
 			{/each}

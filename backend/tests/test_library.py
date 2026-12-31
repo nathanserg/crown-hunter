@@ -4,36 +4,46 @@ import pytest
 from conftest import FakeApi, details
 
 from app.errors import DomainError
-from app.library import SyncProgress, add_segment, parse_segment_id, refresh_segments
+from app.library import SyncProgress, add_segments, parse_segment_id, refresh_segments
 from app.models import Segment
 
 
 def test_parse_segment_id():
     assert parse_segment_id("https://www.strava.com/segments/5947945") == 5947945
     assert parse_segment_id("strava.com/segments/123?filter=overall") == 123
-    assert parse_segment_id(" 42 ") == 42
+    assert parse_segment_id("42") == 42
     with pytest.raises(DomainError):
         parse_segment_id("https://strava.app.link/xyz")
 
 
-def test_add_segment_by_link(session):
+def test_add_several_links(session):
     api = FakeApi()
-    api.details[7] = details(7, kom="3:20")
-    seg = asyncio.run(add_segment(session, api, "https://www.strava.com/segments/7"))
-    assert seg.kom_time == 200 and seg.details_fetched_at is not None
+    api.details = {7: details(7, kom="3:20"), 8: details(8, activity_type="Ride"), 10: details(10)}
+    text = """https://www.strava.com/segments/7, https://www.strava.com/segments/7?x=1
+        strava.com/segments/8 9 hello 10"""
+    result = asyncio.run(add_segments(session, api, text))
+    assert result.added == ["Seg 7", "Seg 10"] and result.duplicates == []
+    assert [f.link for f in result.failed] == ["strava.com/segments/8", "9", "hello"]
+    assert session.get(Segment, 7).kom_time == 200
 
-    api.details[8] = details(8, activity_type="Ride")
-    with pytest.raises(DomainError, match="not a running segment"):
-        asyncio.run(add_segment(session, api, "8"))
-    with pytest.raises(DomainError):
-        asyncio.run(add_segment(session, api, "9"))  # unknown
+    calls = api.calls
+    assert asyncio.run(add_segments(session, api, "7")).duplicates == ["Seg 7"]
+    assert api.calls == calls  # already known: no Strava call
+
+
+def test_add_stops_at_rate_limit_but_keeps_what_was_added(session):
+    api = FakeApi(budget=1)
+    api.details = {1: details(1), 2: details(2)}
+    result = asyncio.run(add_segments(session, api, "1 2"))
+    assert result.added == ["Seg 1"]
+    assert result.failed[0].link == "2" and "rate limit" in result.failed[0].reason
 
 
 def test_sync_refreshes_times_and_resumes_after_rate_limit(session):
     api = FakeApi()
     for i in (1, 2, 3):
         api.details[i] = details(i, kom="5:00")
-        asyncio.run(add_segment(session, api, str(i)))
+        asyncio.run(add_segments(session, api, str(i)))
 
     api.details = {1: details(1, kom="4:30", pr=310, efforts=1), 3: details(3, kom="4:00")}
     api.calls, api.budget = 0, 1

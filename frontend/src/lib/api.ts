@@ -38,7 +38,6 @@ export type Segment = {
 };
 
 export type LibraryStatus = {
-	segments: number;
 	sync_running: boolean;
 	sync_done: number;
 	sync_total: number;
@@ -46,6 +45,12 @@ export type LibraryStatus = {
 	sync_missing: string[];
 	sync_waiting_s: number | null;
 	rate_limit: RateLimit;
+};
+
+export type AddResult = {
+	added: string[]; // segment names
+	duplicates: string[];
+	failed: { link: string; reason: string }[];
 };
 
 export class ApiError extends Error {
@@ -85,8 +90,10 @@ export const logout = () => call<void>('/api/auth/logout', { method: 'POST' });
 export const getLibrary = () => call<LibraryStatus>('/api/library');
 export const getSegments = () => call<Segment[]>('/api/library/segments');
 export const startSync = () => call<LibraryStatus>('/api/library/sync', { method: 'POST' });
-export const addSegment = (link: string) =>
-	call<Segment>('/api/library/segments', { method: 'POST', body: JSON.stringify({ link }) });
+export const addSegments = (links: string) =>
+	call<AddResult>('/api/library/segments', { method: 'POST', body: JSON.stringify({ links }) });
+export const removeSegment = (id: number) =>
+	call<void>(`/api/library/segments/${id}`, { method: 'DELETE' });
 
 /** Full page navigation: the backend redirects to Strava's consent page. */
 export const LOGIN_URL = '/api/auth/login';

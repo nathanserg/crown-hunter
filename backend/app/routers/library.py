@@ -3,15 +3,15 @@ from typing import Annotated
 
 import httpx
 from fastapi import APIRouter, Depends
-from sqlmodel import Session, func, select
+from sqlmodel import Session
 
 from app import strava
 from app.config import Settings, get_settings
 from app.db import get_session
-from app.library import add_segment, syncer
+from app.library import add_segments, syncer
 from app.models import Segment
-from app.schemas import AddSegmentRequest, LibraryStatus, SegmentOut
-from app.segments import list_segments, to_out
+from app.schemas import AddResult, AddSegmentsRequest, LibraryStatus, SegmentOut
+from app.segments import list_segments
 
 router = APIRouter(prefix="/library", tags=["library"])
 
@@ -19,10 +19,9 @@ SessionDep = Annotated[Session, Depends(get_session)]
 
 
 @router.get("")
-def status(session: SessionDep) -> LibraryStatus:
+def status() -> LibraryStatus:
     progress = syncer.progress
     return LibraryStatus(
-        segments=session.exec(select(func.count()).select_from(Segment)).one(),
         sync_running=progress.running,
         sync_done=progress.total - len(progress.pending),
         sync_total=progress.total,
@@ -42,7 +41,7 @@ async def sync(
     """Refresh the KOM and my times on every segment, in the background (poll GET /library)."""
     await strava.valid_access_token(session, settings)  # fail now if not connected
     syncer.start(session)
-    return status(session)
+    return status()
 
 
 @router.get("/segments")
@@ -52,12 +51,19 @@ def segments(session: SessionDep) -> list[SegmentOut]:
 
 @router.post("/segments")
 async def add(
-    body: AddSegmentRequest,
+    body: AddSegmentsRequest,
     session: SessionDep,
     settings: Annotated[Settings, Depends(get_settings)],
-) -> SegmentOut:
-    """Add one segment from its Strava link."""
+) -> AddResult:
+    """Add segments from their Strava links."""
     token = await strava.valid_access_token(session, settings)
     async with httpx.AsyncClient() as http:
-        seg = await add_segment(session, strava.StravaApi(http, token), body.link)
-    return to_out(seg)
+        return await add_segments(session, strava.StravaApi(http, token), body.links)
+
+
+@router.delete("/segments/{segment_id}", status_code=204)
+def remove(segment_id: int, session: SessionDep) -> None:
+    """Remove a segment from the collection (nothing changes on Strava)."""
+    if seg := session.get(Segment, segment_id):
+        session.delete(seg)
+        session.commit()

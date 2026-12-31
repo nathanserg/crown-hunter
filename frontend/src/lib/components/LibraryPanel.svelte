@@ -1,13 +1,20 @@
 <script lang="ts">
 	import { onDestroy, onMount } from 'svelte';
-	import { addSegment, getLibrary, startSync, type LibraryStatus } from '#lib/api.ts';
+	import {
+		addSegments,
+		getLibrary,
+		startSync,
+		type AddResult,
+		type LibraryStatus
+	} from '#lib/api.ts';
 
-	let { onchange }: { onchange: () => void } = $props();
+	let { count, onchange }: { count: number; onchange: () => void } = $props();
 
 	let library = $state<LibraryStatus | null>(null);
-	let link = $state('');
+	let links = $state('');
+	let added = $state<AddResult | null>(null);
 	let adding = $state(false);
-	let message = $state<{ text: string; error?: boolean } | null>(null);
+	let message = $state<string | null>(null); // an error to show
 	let timer: ReturnType<typeof setTimeout> | undefined;
 
 	onMount(refresh);
@@ -19,7 +26,7 @@
 		try {
 			library = await getLibrary();
 		} catch (e) {
-			message = { text: (e as Error).message, error: true };
+			message = (e as Error).message;
 			return;
 		}
 		if (library.sync_running) timer = setTimeout(refresh, 4000);
@@ -32,26 +39,26 @@
 			library = await startSync();
 			timer = setTimeout(refresh, 1500);
 		} catch (e) {
-			message = { text: (e as Error).message, error: true };
+			message = (e as Error).message;
 		}
 	}
 
 	async function add(event: SubmitEvent) {
 		event.preventDefault();
-		if (!link.trim()) return;
+		if (!links.trim()) return;
 		adding = true;
 		message = null;
+		added = null;
 		try {
-			const seg = await addSegment(link);
-			message = { text: `Added “${seg.name}”.` };
-			link = '';
-			await refresh();
-			onchange();
+			added = await addSegments(links);
+			links = added.failed.map((f) => f.link).join('\n'); // left to fix or retry
 		} catch (e) {
-			message = { text: (e as Error).message, error: true };
+			message = (e as Error).message;
 		} finally {
 			adding = false;
 		}
+		await refresh();
+		onchange();
 	}
 
 	function formatWait(seconds: number) {
@@ -63,11 +70,11 @@
 <section class="space-y-2">
 	<div class="flex items-center justify-between">
 		<h3 class="text-xs font-semibold tracking-wide text-zinc-500 uppercase">
-			My segments{library ? ` (${library.segments})` : ''}
+			My segments ({count})
 		</h3>
 		<button
 			class="rounded-md border border-zinc-700 px-2 py-0.5 text-xs text-zinc-300 hover:border-zinc-500 hover:text-zinc-100 disabled:opacity-40"
-			disabled={!library?.segments || library.sync_running}
+			disabled={!count || library?.sync_running}
 			onclick={sync}
 			title="Refresh the KOM and my times on every segment"
 		>
@@ -97,21 +104,33 @@
 		</p>
 	{/if}
 
-	<form class="flex gap-1.5" onsubmit={add}>
-		<input
+	<form class="space-y-1.5" onsubmit={add}>
+		<textarea
 			class="field py-1.5 text-xs"
-			placeholder="Paste a Strava segment link"
-			bind:value={link}
-			disabled={adding}
-		/>
+			rows="3"
+			placeholder="Paste Strava segment links, one per line"
+			aria-label="Strava segment links"
+			bind:value={links}
+			disabled={adding}></textarea>
 		<button
-			class="rounded-lg bg-zinc-800 px-3 text-xs text-zinc-200 hover:bg-zinc-700 disabled:opacity-40"
-			disabled={adding || !link.trim()}
+			class="w-full rounded-lg bg-amber-500 px-3 py-1.5 text-sm font-semibold text-zinc-950 hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-40"
+			disabled={adding || !links.trim()}
 		>
-			Add
+			{adding ? 'Adding…' : 'Add segments'}
 		</button>
 	</form>
+	{#if added}
+		{#if added.added.length}
+			<p class="text-xs text-emerald-400">Added: {added.added.join(', ')}</p>
+		{/if}
+		{#if added.duplicates.length}
+			<p class="text-xs text-zinc-400">Already there: {added.duplicates.join(', ')}</p>
+		{/if}
+		{#each added.failed as failure (failure.link)}
+			<p class="text-xs break-words text-rose-400">{failure.link}: {failure.reason}</p>
+		{/each}
+	{/if}
 	{#if message}
-		<p class={['text-xs', message.error ? 'text-rose-400' : 'text-emerald-400']}>{message.text}</p>
+		<p class="text-xs text-rose-400">{message}</p>
 	{/if}
 </section>

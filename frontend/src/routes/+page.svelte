@@ -5,6 +5,7 @@
 		getStatus,
 		LOGIN_URL,
 		logout,
+		removeSegment,
 		type AuthStatus,
 		type Segment
 	} from '#lib/api.ts';
@@ -64,6 +65,18 @@
 		await refreshStatus();
 	}
 
+	async function remove(segment: Segment) {
+		if (!confirm(`Remove “${segment.name}” from your segments?`)) return;
+		message = null;
+		try {
+			await removeSegment(segment.id);
+		} catch (e) {
+			message = `Could not remove it: ${(e as Error).message}`;
+		}
+		hoveredId = null;
+		await loadSegments();
+	}
+
 	function select(id: number, zoom = false) {
 		selectedId = id;
 		if (zoom) mapView?.focus(id);
@@ -103,7 +116,7 @@
 						Disconnect
 					</button>
 				</div>
-				<LibraryPanel onchange={loadSegments} />
+				<LibraryPanel count={segments.length} onchange={loadSegments} />
 			{/if}
 		</div>
 
@@ -142,6 +155,7 @@
 					{hoveredId}
 					onselect={(id) => select(id, true)}
 					onhover={(id) => (hoveredId = id)}
+					onremove={remove}
 				/>
 			</div>
 		</div>

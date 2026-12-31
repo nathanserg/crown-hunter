@@ -12,8 +12,9 @@ from sqlmodel import Session, col, select
 
 from app.config import get_settings
 from app.db import get_engine
-from app.errors import DomainError
+from app.errors import DomainError, NotConnected
 from app.models import Segment
+from app.schemas import AddResult, FailedLink
 from app.segments import apply_details
 from app.strava import NotFound, StravaApi, limiter, valid_access_token
 
@@ -31,33 +32,54 @@ class Api(Protocol):
 
 
 def parse_segment_id(link: str) -> int:
-    """A segment link (https://www.strava.com/segments/123..., strava.app.link won't work)
-    or just the number."""
-    text = link.strip()
-    if text.isdigit():
-        return int(text)
-    match = re.search(r"strava\.com/segments/(\d+)", text)
+    """A segment link (https://www.strava.com/segments/123...) or just the number."""
+    if re.fullmatch(r"[0-9]{1,18}", link):
+        return int(link)
+    if "strava.app.link" in link:
+        raise DomainError("short links don't work: open it and copy the strava.com address")
+    match = re.search(r"strava\.com/segments/([0-9]{1,18})(?![0-9])", link)
     if not match:
-        raise DomainError("Paste a link like https://www.strava.com/segments/12345, or its number")
+        raise DomainError("not a segment link like https://www.strava.com/segments/12345")
     return int(match.group(1))
 
 
-async def add_segment(session: Session, api: Api, link: str) -> Segment:
-    segment_id = parse_segment_id(link)
+async def add_segments(session: Session, api: Api, text: str) -> AddResult:
+    """Add every segment linked in the text (links separated by spaces, commas or new lines).
+    One bad link doesn't stop the others."""
+    result = AddResult(added=[], duplicates=[], failed=[])
+    for link in dict.fromkeys(re.split(r"[\s,;]+", text.strip())):
+        if not link:
+            continue
+        try:
+            segment_id = parse_segment_id(link)
+            if known := session.get(Segment, segment_id):
+                if known.name not in result.added:
+                    result.duplicates.append(known.name)
+                continue
+            seg = await _fetch_new(api, segment_id)
+        except NotConnected:
+            raise  # no link would work
+        except DomainError as exc:
+            result.failed.append(FailedLink(link=link, reason=exc.message))
+            continue
+        session.add(seg)
+        session.commit()
+        result.added.append(seg.name)
+    return result
+
+
+async def _fetch_new(api: Api, segment_id: int) -> Segment:
     try:
         data = await api.segment(segment_id)
     except NotFound:
-        raise DomainError("Strava doesn't know this segment (or it is private)", 404) from None
+        raise DomainError("Strava doesn't know this segment, or it is private") from None
     if data is None:
         minutes = limiter.status()["resets_in_s"] // 60 + 1
-        raise DomainError(f"Strava's rate limit is reached: try again in {minutes} min", 429)
+        raise DomainError(f"Strava's rate limit is reached, try again in {minutes} min")
     if data.get("activity_type") != RUN:
         raise DomainError(f"“{data.get('name')}” is not a running segment")
-    seg = session.get(Segment, segment_id) or Segment(id=segment_id)
+    seg = Segment(id=segment_id)
     apply_details(seg, data)
-    session.add(seg)
-    session.commit()
-    session.refresh(seg)
     return seg
 
 
