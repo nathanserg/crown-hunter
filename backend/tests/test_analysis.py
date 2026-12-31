@@ -1,6 +1,6 @@
 import pytest
 
-from app.analysis import predict, references
+from app.analysis import accuracy, predict, references
 from app.models import SavedSegment, SegmentDetails
 
 
@@ -40,3 +40,15 @@ def test_no_chance_when_there_is_no_kom_or_it_is_mine():
 def test_unlike_my_references():
     efforts = list(references([row(1, 240, all_out=True)]).values())
     assert predict(*row(2, distance=2500.0, grade=8), efforts).unlike == ["length", "steepness"]
+
+
+def test_accuracy_flags_the_misfit():
+    times = [240, 242, 238, 241, 480]
+    result = accuracy(references([row(i, t, all_out=True) for i, t in enumerate(times)]))
+    assert result.references == 5 and result.average_error > 0
+    assert [c.id for c in result.checks if not c.fits] == [4]
+
+
+def test_accuracy_needs_enough_references():
+    result = accuracy(references([row(1, 240, all_out=True)]))
+    assert (result.references, result.average_error, result.checks) == (1, None, [])

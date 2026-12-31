@@ -19,8 +19,10 @@ def list_segments(session: Session) -> SegmentList:
         .order_by(col(SavedSegment.added_at).desc())
     ).all()
     known = [(saved, details) for saved, details in rows if details]
-    efforts = list(analysis.references(known).values())
+    references = analysis.references(known)
+    efforts = list(references.values())
     return SegmentList(
+        accuracy=analysis.accuracy(references),
         segments=[to_out(saved, details, efforts) for saved, details in known],
         missing=[MissingSegment(**s.model_dump()) for s, details in rows if not details],
     )

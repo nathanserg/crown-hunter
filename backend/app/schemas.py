@@ -57,7 +57,24 @@ class MissingSegment(BaseModel):
     gone: bool  # True: Strava doesn't know it any more. False: not fetched yet
 
 
+class CheckOut(BaseModel):
+    """An all-out segment, predicted from the others."""
+
+    id: int
+    predicted_s: float
+    error: float  # 0.1 = predicted 10% slower than my real time
+    fits: bool
+
+
+class AccuracyOut(BaseModel):
+    references: int  # all-out segments used
+    needed: int  # to be able to check
+    average_error: float | None  # None: not enough of them
+    checks: list[CheckOut]
+
+
 class SegmentList(BaseModel):
+    accuracy: AccuracyOut
     segments: list[SegmentOut]
     missing: list[MissingSegment]
 

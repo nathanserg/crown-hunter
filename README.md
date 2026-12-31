@@ -39,21 +39,38 @@ Click **Connect with Strava** and keep every permission box ticked: CrownHunter 
 4. **Sync with Strava** refreshes the KOM and your times right away. The backend also does it
    by itself for data older than 6 days.
 
-Adding or refreshing a segment costs one Strava call. Strava allows about **100 read calls
+Adding or refreshing a segment costs two Strava calls (details and elevation profile). Strava allows about **100 read calls
 per 15 minutes and 1,000 per day**. If a sync reaches the limit, it waits for the reset and
 continues by itself, as long as the backend keeps running.
+
+### Predictions
+Tick **All-out** on segments where your PR was a real effort: they tell your level, and every
+segment then gets an expected time, a likely range and a chance of beating the KOM. Three to
+five all-out segments of different lengths and steepness work best. Easy PRs distort it.
+
+- **Hills:** the elevation profile becomes a flat-equivalent distance (Minetti energy cost
+  curve, with a reduced downhill benefit).
+- **Ground:** *Trail* adds 8% and *Technical* 12%. These are guesses, at the top of
+  `backend/app/predictor.py`.
+- **Your level:** a fatigue curve fitted to your all-out segments. Climbs are predicted mainly
+  from climbs, descents mainly from descents.
+- **`~` before a time:** the segment's length or steepness is unlike your all-out segments.
+- **My level** shows how far off the predictions are, and which segments don't fit the others.
+
+Predictions are calculated on the fly and never saved. The maths comes from my segment-oracle
+project.
 
 ### What is kept
 Strava's [API policy](https://www.strava.com/legal/api_policy) allows keeping its data for
 7 days at most. So:
-- **Kept for good:** the numbers of the segments you collected.
+- **Kept for good:** the numbers of the segments you collected, and your ticks.
 - **Kept 7 days at most:** everything else (names, map lines, KOMs, your times). It is
   refreshed after 6 days while the backend runs. If the app was off for longer, old data is
   deleted at the next start, then fetched again.
 - **Deleted at once:** the data of a segment that is gone from Strava, and all Strava data
   when you click *Disconnect*. Your list stays.
 
-**Backup:** use *Copy my links* and save the text somewhere. Don't copy the database: it
+**Backup:** use *Copy my links* (it includes your ticks) and save the text somewhere. Don't copy the database: it
 contains Strava data. To restore, paste the links back.
 
 Good to know:

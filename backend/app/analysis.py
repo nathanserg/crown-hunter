@@ -4,7 +4,7 @@ saved: it is calculated each time from the current Strava data."""
 from app import predictor
 from app.models import SavedSegment, SegmentDetails
 from app.predictor import Effort
-from app.schemas import PredictionOut
+from app.schemas import AccuracyOut, CheckOut, PredictionOut
 
 UNLIKE_LENGTH = 2  # times shorter or longer than all my references
 UNLIKE_GRADE = 0.05  # away from the grade of every reference
@@ -44,6 +44,19 @@ def predict(
         high_s=result.high,
         chance=result.chance_of_beating(seg.kom_time) if seg.kom_time and not mine else None,
         unlike=unlike,
+    )
+
+
+def accuracy(efforts: dict[int, Effort]) -> AccuracyOut:
+    checks = predictor.check_references(list(efforts.values()))
+    return AccuracyOut(
+        references=len(efforts),
+        needed=predictor.MIN_TO_CHECK,
+        average_error=sum(abs(c.error) for c in checks) / len(checks) if checks else None,
+        checks=[
+            CheckOut(id=segment_id, predicted_s=c.predicted, error=c.error, fits=c.fits)
+            for segment_id, c in zip(efforts, checks, strict=False)  # no checks if too few
+        ],
     )
 
 

@@ -54,7 +54,19 @@ export type Segment = Ticks & {
 /** A segment of the collection without Strava data: gone from Strava, or not fetched yet. */
 export type MissingSegment = Ticks & { id: number; gone: boolean };
 
-export type SegmentList = { segments: Segment[]; missing: MissingSegment[] };
+/** How well my all-out segments predict each other. */
+export type Accuracy = {
+	references: number;
+	needed: number; // references needed to be able to check
+	average_error: number | null;
+	checks: { id: number; predicted_s: number; error: number; fits: boolean }[];
+};
+
+export type SegmentList = {
+	segments: Segment[];
+	missing: MissingSegment[];
+	accuracy: Accuracy;
+};
 
 export type LibraryStatus = {
 	sync_running: boolean;
