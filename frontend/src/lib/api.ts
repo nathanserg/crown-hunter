@@ -16,7 +16,10 @@ export type AuthStatus = {
 	rate_limit: RateLimit;
 };
 
-export type Segment = {
+/** What I say about a segment. All-out: my PR was a real effort, it can tell my level. */
+export type Ticks = { all_out: boolean; trail: boolean; technical: boolean };
+
+export type Segment = Ticks & {
 	id: number;
 	name: string;
 	city: string | null;
@@ -39,7 +42,7 @@ export type Segment = {
 };
 
 /** A segment of the collection without Strava data: gone from Strava, or not fetched yet. */
-export type MissingSegment = { id: number; gone: boolean };
+export type MissingSegment = Ticks & { id: number; gone: boolean };
 
 export type SegmentList = { segments: Segment[]; missing: MissingSegment[] };
 
@@ -100,7 +103,16 @@ export const addSegments = (links: string) =>
 export const removeSegment = (id: number) =>
 	call<void>(`/api/library/segments/${id}`, { method: 'DELETE' });
 
+export const saveTicks = (id: number, ticks: Partial<Ticks>) =>
+	call<void>(`/api/library/segments/${id}`, { method: 'PATCH', body: JSON.stringify(ticks) });
+
 /** Full page navigation: the backend redirects to Strava's consent page. */
 export const LOGIN_URL = '/api/auth/login';
 
 export const stravaSegmentUrl = (id: number) => `https://www.strava.com/segments/${id}`;
+
+/** The link with my ticks at the end, which the backend reads when it is pasted back. */
+export function linkWithTicks(s: Ticks & { id: number }): string {
+	const ticks = (['all_out', 'trail', 'technical'] as const).filter((name) => s[name]);
+	return stravaSegmentUrl(s.id) + (ticks.length ? `#${ticks.join('+')}` : '');
+}

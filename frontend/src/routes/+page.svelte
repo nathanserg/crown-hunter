@@ -6,9 +6,11 @@
 		LOGIN_URL,
 		logout,
 		removeSegment,
+		saveTicks,
 		type AuthStatus,
 		type MissingSegment,
-		type Segment
+		type Segment,
+		type Ticks
 	} from '#lib/api.ts';
 	import LibraryPanel from '#lib/components/LibraryPanel.svelte';
 	import ResultsTable from '#lib/components/ResultsTable.svelte';
@@ -72,6 +74,16 @@
 	async function disconnect() {
 		await logout();
 		await Promise.all([refreshStatus(), loadSegments()]);
+	}
+
+	async function tick(id: number, ticks: Partial<Ticks>) {
+		message = null;
+		try {
+			await saveTicks(id, ticks);
+		} catch (e) {
+			message = `Could not save it: ${(e as Error).message}`;
+		}
+		await loadSegments();
 	}
 
 	async function remove(id: number) {
@@ -187,7 +199,7 @@
 				/>
 			</div>
 			{#if selected}
-				<SegmentDetails segment={selected} onclose={() => (selectedId = null)} />
+				<SegmentDetails segment={selected} onclose={() => (selectedId = null)} ontick={tick} />
 			{/if}
 		</div>
 	</main>

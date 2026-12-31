@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { stravaSegmentUrl, type Segment } from '#lib/api.ts';
+	import { stravaSegmentUrl, type Segment, type Ticks } from '#lib/api.ts';
 	import {
 		climbLabel,
 		formatDate,
@@ -11,7 +11,23 @@
 		formatPace
 	} from '#lib/format.ts';
 
-	let { segment, onclose }: { segment: Segment; onclose: () => void } = $props();
+	type Props = {
+		segment: Segment;
+		onclose: () => void;
+		ontick: (id: number, ticks: Partial<Ticks>) => void;
+	};
+
+	let { segment, onclose, ontick }: Props = $props();
+
+	const ticks: { name: keyof Ticks; label: string; title: string }[] = [
+		{
+			name: 'all_out',
+			label: 'All-out',
+			title: 'My PR here was a real effort: use it to tell my level'
+		},
+		{ name: 'trail', label: 'Trail', title: 'Off-road: slower than the same effort on road' },
+		{ name: 'technical', label: 'Technical', title: 'Rocks, roots, tight turns...' }
+	];
 
 	const count = (n: number | null) => n?.toLocaleString() ?? '–';
 
@@ -60,6 +76,21 @@
 	{#if segment.hazardous}
 		<p class="text-xs text-amber-300">Strava marks this segment as hazardous.</p>
 	{/if}
+
+	<div class="flex gap-4 text-xs text-zinc-300">
+		{#each ticks as { name, label, title } (name)}
+			<label class="flex items-center gap-1.5" {title}>
+				<input
+					type="checkbox"
+					class="rounded border-zinc-700 bg-zinc-900 text-amber-500 disabled:opacity-40"
+					checked={segment[name]}
+					disabled={name === 'all_out' && segment.pr_time_s == null}
+					onchange={(e) => ontick(segment.id, { [name]: e.currentTarget.checked })}
+				/>
+				{label}
+			</label>
+		{/each}
+	</div>
 
 	<dl class="space-y-1 text-xs">
 		{#each rows as [label, value] (label)}

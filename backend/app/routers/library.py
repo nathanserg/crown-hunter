@@ -8,8 +8,15 @@ from sqlmodel import Session
 from app import strava
 from app.config import Settings, get_settings
 from app.db import get_session
-from app.library import add_segments, delete_expired, ids_to_refresh, remove_segment, syncer
-from app.schemas import AddResult, AddSegmentsRequest, LibraryStatus, SegmentList
+from app.library import (
+    add_segments,
+    delete_expired,
+    ids_to_refresh,
+    remove_segment,
+    syncer,
+    update_ticks,
+)
+from app.schemas import AddResult, AddSegmentsRequest, LibraryStatus, SegmentList, Ticks
 from app.segments import list_segments
 
 router = APIRouter(prefix="/library", tags=["library"])
@@ -58,6 +65,12 @@ async def add(
     token = await strava.valid_access_token(session, settings)
     async with httpx.AsyncClient() as http:
         return await add_segments(session, strava.StravaApi(http, token), body.links)
+
+
+@router.patch("/segments/{segment_id}", status_code=204)
+def tick(segment_id: int, ticks: Ticks, session: SessionDep) -> None:
+    """Save my ticks on a segment."""
+    update_ticks(session, segment_id, ticks)
 
 
 @router.delete("/segments/{segment_id}", status_code=204)

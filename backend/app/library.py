@@ -1,8 +1,8 @@
 """My segment collection: I paste links to Strava segments, and a sync refreshes their KOM
-and my times (one API call per segment).
+and my times (two API calls per segment).
 
 Strava's API policy lets us cache its data for 7 days at most, so only the segment numbers
-are kept for good. The rest is refreshed before it expires, or deleted."""
+and my ticks are kept for good. The rest is refreshed before it expires, or deleted."""
 
 import asyncio
 import logging
@@ -16,10 +16,10 @@ from sqlmodel import Session, col, delete, or_, select, update
 
 from app.config import get_settings
 from app.db import get_engine
-from app.errors import DomainError, NotConnected
+from app.errors import DomainError, Forbidden, NotConnected
 from app.models import SavedSegment, SegmentDetails, utcnow
-from app.schemas import AddResult, FailedLink
-from app.segments import apply_details
+from app.schemas import AddResult, FailedLink, Ticks
+from app.segments import apply_details, read_profile
 from app.strava import NotFound, StravaApi, current_token, limiter, valid_access_token
 
 log = logging.getLogger(__name__)
@@ -34,6 +34,7 @@ EXPIRE_AFTER = timedelta(days=7) - CHECK_EVERY  # deleted at the latest by the n
 
 class Api(Protocol):
     async def segment(self, segment_id: int) -> dict[str, Any] | None: ...
+    async def streams(self, segment_id: int) -> dict[str, Any] | list | None: ...
 
 
 # ---------------------------------------------------------------- adding segments
@@ -49,6 +50,12 @@ def parse_segment_id(link: str) -> int:
     if not match:
         raise DomainError("not a segment link like https://www.strava.com/segments/12345")
     return int(match.group(1))
+
+
+def parse_ticks(link: str) -> dict[str, bool]:
+    """Copy my links writes my ticks at the end: .../segments/123#all_out+trail"""
+    ticks = link.partition("#")[2].split("+")
+    return {name: name in ticks for name in Ticks.model_fields}
 
 
 async def add_segments(session: Session, api: Api, text: str) -> AddResult:
@@ -72,7 +79,7 @@ async def add_segments(session: Session, api: Api, text: str) -> AddResult:
         except DomainError as exc:
             result.failed.append(FailedLink(link=link, reason=exc.message))
             continue
-        session.add(SavedSegment(id=segment_id))
+        session.add(SavedSegment(id=segment_id, **parse_ticks(link)))
         session.add(seg)
         session.commit()
         result.added.append(seg.name)
@@ -81,7 +88,7 @@ async def add_segments(session: Session, api: Api, text: str) -> AddResult:
 
 async def _fetch_new(api: Api, segment_id: int) -> SegmentDetails:
     try:
-        data = await api.segment(segment_id)
+        data = await fetch(api, segment_id)
     except NotFound:
         raise DomainError("Strava doesn't know this segment, or it is private") from None
     if data is None:
@@ -92,6 +99,29 @@ async def _fetch_new(api: Api, segment_id: int) -> SegmentDetails:
     seg = SegmentDetails(id=segment_id)
     apply_details(seg, data)
     return seg
+
+
+async def fetch(api: Api, segment_id: int) -> dict[str, Any] | None:
+    """A segment with its elevation "profile" (two calls). None: rate limit reached."""
+    data = await api.segment(segment_id)
+    if data is None or data.get("activity_type") != RUN:
+        return data
+    try:
+        streams = await api.streams(segment_id)
+    except (NotFound, Forbidden):
+        return data  # the totals are enough for an estimate
+    if streams is None:
+        return None
+    return {**data, "profile": read_profile(streams)}
+
+
+def update_ticks(session: Session, segment_id: int, ticks: Ticks) -> None:
+    saved = session.get(SavedSegment, segment_id)
+    if saved is None:
+        raise DomainError("This segment is not in your list any more", 404)
+    saved.sqlmodel_update(ticks.model_dump(exclude_none=True))
+    session.add(saved)
+    session.commit()
 
 
 def remove_segment(session: Session, segment_id: int) -> None:
@@ -149,7 +179,7 @@ async def refresh_segments(session: Session, api: Api, progress: SyncProgress) -
     while progress.pending:
         segment_id = progress.pending[0]
         try:
-            data = await api.segment(segment_id)
+            data = await fetch(api, segment_id)
         except NotFound:
             data = {}
         if data is None:

@@ -44,6 +44,7 @@ class FakeApi:
         self.budget = budget
         self.calls = 0
         self.details: dict[int, dict] = {}
+        self.profiles: dict[int, dict | list] = {}
 
     def _spend(self) -> bool:
         if self.calls >= self.budget:
@@ -57,3 +58,11 @@ class FakeApi:
         if segment_id not in self.details:
             raise NotFound(str(segment_id))
         return self.details[segment_id]
+
+    async def streams(self, segment_id):
+        """Costs a call like the real one."""
+        if not self._spend():
+            return None
+        if segment_id not in self.profiles:
+            raise NotFound(str(segment_id))
+        return self.profiles[segment_id]

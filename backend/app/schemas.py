@@ -3,8 +3,19 @@ from datetime import datetime
 from pydantic import BaseModel, Field
 
 
+class Ticks(BaseModel):
+    """What I say about a segment. None: leave as it is."""
+
+    all_out: bool | None = None
+    trail: bool | None = None
+    technical: bool | None = None
+
+
 class SegmentOut(BaseModel):
     id: int
+    all_out: bool
+    trail: bool
+    technical: bool
     name: str
     city: str | None
     distance_m: float
@@ -29,6 +40,9 @@ class MissingSegment(BaseModel):
     """A segment of the collection whose Strava data we don't have."""
 
     id: int
+    all_out: bool
+    trail: bool
+    technical: bool
     gone: bool  # True: Strava doesn't know it any more. False: not fetched yet
 
 

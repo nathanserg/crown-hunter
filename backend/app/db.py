@@ -34,17 +34,35 @@ def init_db(engine: Engine | None = None) -> None:
     ALTER TABLE, because the file holds the list of segments I collected by hand."""
     engine = engine or get_engine()
     SQLModel.metadata.create_all(engine)
+    _add_prediction_columns(engine)
     if inspect(engine).has_table("segment"):
         # Before 2027, one table held both my list and Strava's data. Keep the list; the
         # rest is fetched again.
         with engine.begin() as connection:
             connection.execute(
                 text(
-                    "INSERT OR IGNORE INTO savedsegment (id, added_at, gone) "
-                    "SELECT id, added_at, 0 FROM segment"
+                    "INSERT INTO savedsegment (id, added_at, gone, all_out, trail, technical) "
+                    "SELECT id, added_at, 0, 0, 0, 0 FROM segment "
+                    "WHERE id NOT IN (SELECT id FROM savedsegment)"
                 )
             )
             connection.execute(text("DROP TABLE segment"))
+
+
+def _add_prediction_columns(engine: Engine) -> None:
+    def columns(table: str) -> set[str]:
+        return {c["name"] for c in inspect(engine).get_columns(table)}
+
+    with engine.begin() as connection:
+        for name in {"all_out", "trail", "technical"} - columns("savedsegment"):
+            connection.execute(
+                text(f"ALTER TABLE savedsegment ADD COLUMN {name} BOOLEAN NOT NULL DEFAULT 0")
+            )
+        if "flat_distance" not in columns("segmentdetails"):
+            connection.execute(text("DELETE FROM segmentdetails"))  # a cache: fetched again
+            connection.execute(
+                text("ALTER TABLE segmentdetails ADD COLUMN flat_distance FLOAT NOT NULL DEFAULT 0")
+            )
 
 
 def get_session() -> Iterator[Session]:
