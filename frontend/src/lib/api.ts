@@ -38,12 +38,16 @@ export type Segment = {
 	gap_pct: number | null;
 };
 
+/** A segment of the collection without Strava data: gone from Strava, or not fetched yet. */
+export type MissingSegment = { id: number; gone: boolean };
+
+export type SegmentList = { segments: Segment[]; missing: MissingSegment[] };
+
 export type LibraryStatus = {
 	sync_running: boolean;
 	sync_done: number;
 	sync_total: number;
 	sync_error: string | null;
-	sync_missing: string[];
 	sync_waiting_s: number | null;
 	rate_limit: RateLimit;
 };
@@ -89,7 +93,7 @@ function errorMessage(detail: unknown, status: number): string {
 export const getStatus = () => call<AuthStatus>('/api/auth/status');
 export const logout = () => call<void>('/api/auth/logout', { method: 'POST' });
 export const getLibrary = () => call<LibraryStatus>('/api/library');
-export const getSegments = () => call<Segment[]>('/api/library/segments');
+export const getSegments = () => call<SegmentList>('/api/library/segments');
 export const startSync = () => call<LibraryStatus>('/api/library/sync', { method: 'POST' });
 export const addSegments = (links: string) =>
 	call<AddResult>('/api/library/segments', { method: 'POST', body: JSON.stringify({ links }) });

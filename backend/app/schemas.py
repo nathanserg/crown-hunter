@@ -25,6 +25,18 @@ class SegmentOut(BaseModel):
     gap_pct: float | None  # (my PR - KOM) / KOM
 
 
+class MissingSegment(BaseModel):
+    """A segment of the collection whose Strava data we don't have."""
+
+    id: int
+    gone: bool  # True: Strava doesn't know it any more. False: not fetched yet
+
+
+class SegmentList(BaseModel):
+    segments: list[SegmentOut]
+    missing: list[MissingSegment]
+
+
 class RateLimitOut(BaseModel):
     used_15min: int
     limit_15min: int
@@ -46,7 +58,6 @@ class LibraryStatus(BaseModel):
     sync_done: int  # segments refreshed so far...
     sync_total: int  # ...out of these
     sync_error: str | None
-    sync_missing: list[str]  # names of segments Strava no longer gives us
     sync_waiting_s: int | None  # paused until Strava's rate limit resets
     rate_limit: RateLimitOut
 

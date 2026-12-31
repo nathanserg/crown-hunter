@@ -5,17 +5,24 @@ from typing import Any
 
 from sqlmodel import Session, col, select
 
-from app.models import Segment, utcnow
-from app.schemas import SegmentOut
+from app.models import SavedSegment, SegmentDetails, utcnow
+from app.schemas import MissingSegment, SegmentList, SegmentOut
 
 
-def list_segments(session: Session) -> list[SegmentOut]:
+def list_segments(session: Session) -> SegmentList:
     """The whole collection, last added first."""
-    rows = session.exec(select(Segment).order_by(col(Segment.added_at).desc())).all()
-    return [to_out(seg) for seg in rows]
+    rows = session.exec(
+        select(SavedSegment, SegmentDetails)
+        .join(SegmentDetails, col(SegmentDetails.id) == SavedSegment.id, isouter=True)
+        .order_by(col(SavedSegment.added_at).desc())
+    ).all()
+    return SegmentList(
+        segments=[to_out(details) for _, details in rows if details],
+        missing=[MissingSegment(id=s.id, gone=s.gone) for s, details in rows if not details],
+    )
 
 
-def apply_details(seg: Segment, data: dict[str, Any]) -> None:
+def apply_details(seg: SegmentDetails, data: dict[str, Any]) -> None:
     seg.name = data.get("name") or seg.name
     seg.distance = data.get("distance") or seg.distance
     seg.avg_grade = data.get("average_grade", seg.avg_grade)
@@ -37,7 +44,7 @@ def apply_details(seg: Segment, data: dict[str, Any]) -> None:
     seg.pr_time = stats.get("pr_elapsed_time")
     seg.pr_date = stats.get("pr_date")
     seg.my_effort_count = stats.get("effort_count") or 0
-    seg.details_fetched_at = utcnow()
+    seg.fetched_at = utcnow()
 
 
 def parse_duration(text: str | None) -> int | None:
@@ -54,20 +61,20 @@ def parse_duration(text: str | None) -> int | None:
     return seconds
 
 
-def kom_pace(seg: Segment) -> float | None:
+def kom_pace(seg: SegmentDetails) -> float | None:
     """Seconds per km."""
     if seg.kom_time is None or seg.distance <= 0:
         return None
     return seg.kom_time / seg.distance * 1000
 
 
-def gap_pct(seg: Segment) -> float | None:
+def gap_pct(seg: SegmentDetails) -> float | None:
     if seg.pr_time is None or not seg.kom_time:
         return None
     return (seg.pr_time - seg.kom_time) / seg.kom_time * 100
 
 
-def to_out(seg: Segment) -> SegmentOut:
+def to_out(seg: SegmentDetails) -> SegmentOut:
     return SegmentOut(
         id=seg.id,
         name=seg.name,
@@ -86,6 +93,6 @@ def to_out(seg: Segment) -> SegmentOut:
         pr_time_s=seg.pr_time,
         pr_date=seg.pr_date,
         my_effort_count=seg.my_effort_count,
-        updated_at=seg.details_fetched_at.replace(tzinfo=UTC),  # SQLite drops the timezone
+        updated_at=seg.fetched_at.replace(tzinfo=UTC),  # SQLite drops the timezone
         gap_pct=gap_pct(seg),
     )

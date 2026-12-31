@@ -1,11 +1,24 @@
 import asyncio
+from datetime import timedelta
 
 import pytest
 from conftest import FakeApi, details
+from sqlalchemy import text
+from sqlmodel import Session, select
 
+from app.db import init_db, make_engine
 from app.errors import DomainError
-from app.library import SyncProgress, add_segments, parse_segment_id, refresh_segments
-from app.models import Segment
+from app.library import (
+    SyncProgress,
+    add_segments,
+    delete_expired,
+    delete_strava_data,
+    ids_to_refresh,
+    parse_segment_id,
+    refresh_segments,
+    remove_segment,
+)
+from app.models import SavedSegment, SegmentDetails, utcnow
 
 
 def test_parse_segment_id():
@@ -24,7 +37,7 @@ def test_add_several_links(session):
     result = asyncio.run(add_segments(session, api, text))
     assert result.added == ["Seg 7", "Seg 10"] and result.duplicates == []
     assert [f.link for f in result.failed] == ["strava.com/segments/8", "9", "hello"]
-    assert session.get(Segment, 7).kom_time == 200
+    assert session.get(SegmentDetails, 7).kom_time == 200
 
     calls = api.calls
     assert asyncio.run(add_segments(session, api, "7")).duplicates == ["Seg 7"]
@@ -50,11 +63,66 @@ def test_sync_refreshes_times_and_resumes_after_rate_limit(session):
     progress = SyncProgress([1, 2, 99, 3])  # 2: gone from Strava, 99: removed by me
     assert not asyncio.run(refresh_segments(session, api, progress))
     assert progress.pending == [2, 99, 3]
-    seg = session.get(Segment, 1)
+    seg = session.get(SegmentDetails, 1)
     assert (seg.kom_time, seg.pr_time, seg.my_effort_count) == (270, 310, 1)
 
     api.budget = 1000
     assert asyncio.run(refresh_segments(session, api, progress))
-    assert progress.missing == ["Seg 2"]
-    assert session.get(Segment, 2).kom_time == 300  # kept as it was
-    assert session.get(Segment, 3).kom_time == 240
+    assert session.get(SegmentDetails, 2) is None and session.get(SavedSegment, 2).gone
+    assert session.get(SegmentDetails, 99) is None
+    assert session.get(SegmentDetails, 3).kom_time == 240
+
+    api.details[2] = details(2)  # public again
+    assert asyncio.run(refresh_segments(session, api, SyncProgress([2])))
+    assert session.get(SegmentDetails, 2) and not session.get(SavedSegment, 2).gone
+
+
+def add_with_age(session, segment_id, **age):
+    session.add(SavedSegment(id=segment_id))
+    session.add(SegmentDetails(id=segment_id, fetched_at=utcnow() - timedelta(**age)))
+    session.commit()
+
+
+def test_data_is_refreshed_then_deleted_before_7_days(session):
+    add_with_age(session, 1, days=1)
+    add_with_age(session, 2, days=6, hours=1)
+    add_with_age(session, 3, days=6, hours=23, minutes=30)
+    session.add(SavedSegment(id=4))
+    session.add(SavedSegment(id=5, gone=True))
+    session.commit()
+    assert ids_to_refresh(session, only_due=True) == [4, 3, 2]
+    assert sorted(ids_to_refresh(session, only_due=False)) == [1, 2, 3, 4, 5]
+
+    delete_expired(session)
+    assert [s.id for s in session.exec(select(SegmentDetails))] == [1, 2]
+    assert len(session.exec(select(SavedSegment)).all()) == 5  # my list stays
+
+
+def test_disconnecting_deletes_strava_data_only(session):
+    add_with_age(session, 1, days=1)
+    session.add(SavedSegment(id=2, gone=True))
+    session.commit()
+    delete_strava_data(session)
+    assert session.exec(select(SegmentDetails)).all() == []
+    assert [(s.id, s.gone) for s in session.exec(select(SavedSegment))] == [(1, False), (2, False)]
+
+
+def test_remove_segment(session):
+    add_with_age(session, 1, days=1)
+    remove_segment(session, 1)
+    assert session.get(SavedSegment, 1) is None and session.get(SegmentDetails, 1) is None
+
+
+def test_old_database_keeps_the_list(tmp_path):
+    engine = make_engine(f"sqlite:///{(tmp_path / 'old.db').as_posix()}")
+    with engine.begin() as connection:
+        connection.execute(text("CREATE TABLE segment (id INTEGER, added_at DATETIME, name TEXT)"))
+        connection.execute(
+            text("INSERT INTO segment VALUES (7, '2026-12-31 21:40:00.000000', 'x')")
+        )
+    init_db(engine)
+    init_db(engine)  # nothing left to do
+    with Session(engine) as session:
+        assert [s.id for s in session.exec(select(SavedSegment))] == [7]
+        assert ids_to_refresh(session, only_due=True) == [7]
+    engine.dispose()

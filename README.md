@@ -7,7 +7,7 @@ with the KOMs.
 - `backend/` – FastAPI + SQLite (SQLModel). Talks to Strava and stores the collection.
 - `frontend/` – SvelteKit single-page app (Tailwind, Leaflet).
 - `data/crown-hunter.db` – the database (git-ignored). It holds the list of segments you
-  collected, so keep a copy if you care about it.
+  collected, and a 7-day cache of their Strava data.
 
 ## First-time setup
 
@@ -36,16 +36,30 @@ Click **Connect with Strava** and keep every permission box ticked: CrownHunter 
    links don't work: open them and copy the address.
 3. **Look at them** on the map and in the table. Click a column to sort, or a segment to see
    its details.
-4. **Sync with Strava** refreshes the KOM and your times on every segment you collected.
+4. **Sync with Strava** refreshes the KOM and your times right away. The backend also does it
+   by itself for data older than 6 days.
 
 Adding or refreshing a segment costs one Strava call. Strava allows about **100 read calls
 per 15 minutes and 1,000 per day**. If a sync reaches the limit, it waits for the reset and
 continues by itself, as long as the backend keeps running.
 
+### What is kept
+Strava's [API policy](https://www.strava.com/legal/api_policy) allows keeping its data for
+7 days at most. So:
+- **Kept for good:** the numbers of the segments you collected.
+- **Kept 7 days at most:** everything else (names, map lines, KOMs, your times). It is
+  refreshed after 6 days while the backend runs. If the app was off for longer, old data is
+  deleted at the next start, then fetched again.
+- **Deleted at once:** the data of a segment that is gone from Strava, and all Strava data
+  when you click *Disconnect*. Your list stays.
+
+**Backup:** use *Copy my links* and save the text somewhere. Don't copy the database: it
+contains Strava data. To restore, paste the links back.
+
 Good to know:
 - Starred segments and your runs are not imported: only the links you paste.
 - Your times are your PR, its date and your number of attempts, not every past effort.
-- If a segment disappears from Strava, its last known data is kept until you remove it.
+- A segment that is gone from Strava is listed in the side panel until you remove it.
 - "KOM" is Strava's best time for men (on runs, Strava calls it the CR).
 - Strava no longer lets personal apps search segments by area (since September 2026,
   `/segments/explore` needs an "Extended Access" approval).

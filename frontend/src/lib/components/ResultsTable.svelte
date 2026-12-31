@@ -13,6 +13,7 @@
 
 	type Props = {
 		segments: Segment[];
+		emptyText: string;
 		selectedId: number | null;
 		hoveredId: number | null;
 		onselect: (id: number) => void;
@@ -20,7 +21,7 @@
 		onremove: (segment: Segment) => void;
 	};
 
-	let { segments, selectedId, hoveredId, onselect, onhover, onremove }: Props = $props();
+	let { segments, emptyText, selectedId, hoveredId, onselect, onhover, onremove }: Props = $props();
 
 	type Column = {
 		key: string;
@@ -137,7 +138,7 @@
 
 {#if segments.length === 0}
 	<p class="p-6 text-sm text-zinc-500">
-		No segments yet. Paste a Strava segment link to add your first one.
+		{emptyText}
 	</p>
 {:else}
 	<table class="w-full text-sm">

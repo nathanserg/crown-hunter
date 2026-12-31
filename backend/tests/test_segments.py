@@ -1,7 +1,7 @@
 import pytest
 from conftest import details
 
-from app.models import Segment
+from app.models import SavedSegment, SegmentDetails
 from app.segments import apply_details, list_segments, parse_duration
 from app.strava import RateLimiter
 
@@ -16,12 +16,18 @@ def test_parse_duration():
 
 def test_lists_collection_last_added_first(session):
     for data in (details(1, kom="4:00", pr=300, efforts=3), details(2, kom=None)):
-        seg = Segment(id=data["id"])
+        session.add(SavedSegment(id=data["id"]))
+        seg = SegmentDetails(id=data["id"])
         apply_details(seg, data)
         session.add(seg)
         session.commit()
 
-    second, first = list_segments(session)
+    session.add(SavedSegment(id=3, gone=True))
+    session.commit()
+
+    result = list_segments(session)
+    assert [(m.id, m.gone) for m in result.missing] == [(3, True)]
+    second, first = result.segments
     assert (second.id, second.kom_time_s, second.gap_pct) == (2, None, None)
     assert first.id == 1 and first.kom_time_s == 240
     assert first.kom_pace_s_per_km == pytest.approx(240)

@@ -4,17 +4,34 @@
 		addSegments,
 		getLibrary,
 		startSync,
+		stravaSegmentUrl,
 		type AddResult,
-		type LibraryStatus
+		type LibraryStatus,
+		type MissingSegment,
+		type Segment
 	} from '#lib/api.ts';
+	import { copyText } from '#lib/clipboard.ts';
 
-	let { count, onchange }: { count: number; onchange: () => void } = $props();
+	type Props = {
+		segments: Segment[];
+		missing: MissingSegment[];
+		onchange: () => void;
+		onremove: (id: number) => void;
+	};
+
+	let { segments, missing, onchange, onremove }: Props = $props();
+
+	const count = $derived(segments.length + missing.length);
+	const gone = $derived(missing.filter((m) => m.gone));
+	const waiting = $derived(missing.length - gone.length);
 
 	let library = $state<LibraryStatus | null>(null);
 	let links = $state('');
 	let added = $state<AddResult | null>(null);
 	let adding = $state(false);
 	let message = $state<string | null>(null); // an error to show
+	let copied = $state(false);
+	const IDLE_POLL_MS = 60_000;
 	let timer: ReturnType<typeof setTimeout> | undefined;
 
 	onMount(refresh);
@@ -22,6 +39,7 @@
 
 	async function refresh() {
 		clearTimeout(timer);
+		timer = setTimeout(refresh, IDLE_POLL_MS); // the backend also syncs by itself
 		const wasRunning = library?.sync_running;
 		try {
 			library = await getLibrary();
@@ -29,14 +47,17 @@
 			message = (e as Error).message;
 			return;
 		}
-		if (library.sync_running) timer = setTimeout(refresh, 4000);
-		else if (wasRunning) onchange(); // sync finished: show the new times
+		if (library.sync_running) {
+			clearTimeout(timer);
+			timer = setTimeout(refresh, 4000);
+		} else if (wasRunning) onchange(); // sync finished: show the new times
 	}
 
 	async function sync() {
 		message = null;
 		try {
 			library = await startSync();
+			clearTimeout(timer);
 			timer = setTimeout(refresh, 1500);
 		} catch (e) {
 			message = (e as Error).message;
@@ -59,6 +80,17 @@
 		}
 		await refresh();
 		onchange();
+	}
+
+	async function copyLinks() {
+		message = null;
+		try {
+			await copyText([...segments, ...missing].map((s) => stravaSegmentUrl(s.id)).join('\n'));
+			copied = true;
+			setTimeout(() => (copied = false), 2000);
+		} catch (e) {
+			message = (e as Error).message;
+		}
 	}
 
 	function formatWait(seconds: number) {
@@ -98,11 +130,21 @@
 	{:else if library?.sync_error}
 		<p class="text-xs text-rose-400">Sync failed: {library.sync_error}</p>
 	{/if}
-	{#if library?.sync_missing.length}
-		<p class="text-xs text-amber-300">
-			No longer available on Strava (old data kept): {library.sync_missing.join(', ')}
-		</p>
+	{#if waiting && !library?.sync_running}
+		<p class="text-xs text-amber-300">{waiting} waiting for Strava data: click Sync to load.</p>
 	{/if}
+	{#each gone as segment (segment.id)}
+		<p class="flex justify-between gap-2 text-xs text-amber-300">
+			<span>
+				<a class="underline" href={stravaSegmentUrl(segment.id)} target="_blank" rel="noopener">
+					Segment {segment.id}
+				</a> is no longer on Strava.
+			</span>
+			<button class="text-zinc-500 hover:text-rose-400" onclick={() => onremove(segment.id)}>
+				Remove
+			</button>
+		</p>
+	{/each}
 
 	<form class="space-y-1.5" onsubmit={add}>
 		<textarea
@@ -129,6 +171,15 @@
 		{#each added.failed as failure (failure.link)}
 			<p class="text-xs break-words text-rose-400">{failure.link}: {failure.reason}</p>
 		{/each}
+	{/if}
+	{#if count}
+		<button
+			class="text-xs text-zinc-500 hover:text-zinc-200"
+			onclick={copyLinks}
+			title="Copy the link of every segment, to keep as a backup or paste back here"
+		>
+			{copied ? 'Copied!' : 'Copy my links'}
+		</button>
 	{/if}
 	{#if message}
 		<p class="text-xs text-rose-400">{message}</p>

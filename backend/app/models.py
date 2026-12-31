@@ -19,12 +19,20 @@ class StravaToken(SQLModel, table=True):
     scope: str = ""
 
 
-class Segment(SQLModel, table=True):
-    """A running segment of my collection, as Strava last described it."""
+class SavedSegment(SQLModel, table=True):
+    """A segment I collected. Only what I typed in is kept for good: its number."""
 
     id: int = Field(primary_key=True)
     added_at: datetime = Field(default_factory=utcnow)
-    details_fetched_at: datetime = Field(default_factory=utcnow)
+    gone: bool = False  # Strava didn't know it (deleted or private) at the last sync
+
+
+class SegmentDetails(SQLModel, table=True):
+    """What Strava says about a segment. Its API policy allows caching this for 7 days at
+    most: see app/library.py for the refresh and the deletion."""
+
+    id: int = Field(primary_key=True)  # same as SavedSegment.id
+    fetched_at: datetime = Field(default_factory=utcnow, index=True)
     name: str = ""
     distance: float = 0  # metres
     avg_grade: float = 0  # %

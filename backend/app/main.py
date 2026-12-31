@@ -1,3 +1,4 @@
+import asyncio
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException, Request
@@ -6,14 +7,16 @@ from fastapi.responses import FileResponse, JSONResponse
 from app.config import FRONTEND_BUILD_DIR
 from app.db import init_db
 from app.errors import DomainError
-from app.library import syncer
+from app.library import keep_fresh, syncer
 from app.routers import auth, library
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     init_db()
+    keeper = asyncio.create_task(keep_fresh())
     yield
+    keeper.cancel()
     await syncer.stop()
 
 

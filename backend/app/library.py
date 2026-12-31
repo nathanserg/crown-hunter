@@ -1,27 +1,35 @@
 """My segment collection: I paste links to Strava segments, and a sync refreshes their KOM
-and my times (one API call per segment)."""
+and my times (one API call per segment).
+
+Strava's API policy lets us cache its data for 7 days at most, so only the segment numbers
+are kept for good. The rest is refreshed before it expires, or deleted."""
 
 import asyncio
 import logging
 import re
 import time
+from datetime import timedelta
 from typing import Any, Protocol
 
 import httpx
-from sqlmodel import Session, col, select
+from sqlmodel import Session, col, delete, or_, select, update
 
 from app.config import get_settings
 from app.db import get_engine
 from app.errors import DomainError, NotConnected
-from app.models import Segment
+from app.models import SavedSegment, SegmentDetails, utcnow
 from app.schemas import AddResult, FailedLink
 from app.segments import apply_details
-from app.strava import NotFound, StravaApi, limiter, valid_access_token
+from app.strava import NotFound, StravaApi, current_token, limiter, valid_access_token
 
 log = logging.getLogger(__name__)
 
 RUN = "Run"  # Strava's activity_type for running segments
 SYNC_RESERVE = 10  # calls the sync leaves free in each window, to add segments meanwhile
+
+CHECK_EVERY = timedelta(hours=1)
+REFRESH_AFTER = timedelta(days=6)  # leaves a day to retry if Strava can't be reached
+EXPIRE_AFTER = timedelta(days=7) - CHECK_EVERY  # deleted at the latest by the next check
 
 
 class Api(Protocol):
@@ -52,9 +60,11 @@ async def add_segments(session: Session, api: Api, text: str) -> AddResult:
             continue
         try:
             segment_id = parse_segment_id(link)
-            if known := session.get(Segment, segment_id):
-                if known.name not in result.added:
-                    result.duplicates.append(known.name)
+            if session.get(SavedSegment, segment_id):
+                known = session.get(SegmentDetails, segment_id)
+                name = known.name if known else f"Segment {segment_id}"
+                if name not in result.added:
+                    result.duplicates.append(name)
                 continue
             seg = await _fetch_new(api, segment_id)
         except NotConnected:
@@ -62,13 +72,14 @@ async def add_segments(session: Session, api: Api, text: str) -> AddResult:
         except DomainError as exc:
             result.failed.append(FailedLink(link=link, reason=exc.message))
             continue
+        session.add(SavedSegment(id=segment_id))
         session.add(seg)
         session.commit()
         result.added.append(seg.name)
     return result
 
 
-async def _fetch_new(api: Api, segment_id: int) -> Segment:
+async def _fetch_new(api: Api, segment_id: int) -> SegmentDetails:
     try:
         data = await api.segment(segment_id)
     except NotFound:
@@ -78,9 +89,46 @@ async def _fetch_new(api: Api, segment_id: int) -> Segment:
         raise DomainError(f"Strava's rate limit is reached, try again in {minutes} min")
     if data.get("activity_type") != RUN:
         raise DomainError(f"“{data.get('name')}” is not a running segment")
-    seg = Segment(id=segment_id)
+    seg = SegmentDetails(id=segment_id)
     apply_details(seg, data)
     return seg
+
+
+def remove_segment(session: Session, segment_id: int) -> None:
+    session.exec(delete(SavedSegment).where(col(SavedSegment.id) == segment_id))
+    session.exec(delete(SegmentDetails).where(col(SegmentDetails.id) == segment_id))
+    session.commit()
+
+
+# ---------------------------------------------------------------- 7-day cache
+
+
+def delete_expired(session: Session) -> None:
+    too_old = utcnow() - EXPIRE_AFTER
+    session.exec(delete(SegmentDetails).where(col(SegmentDetails.fetched_at) < too_old))
+    session.commit()
+
+
+def delete_strava_data(session: Session) -> None:
+    """Forget everything Strava told us (when I disconnect). My list of segments stays."""
+    session.exec(delete(SegmentDetails))
+    session.exec(update(SavedSegment).values(gone=False))
+    session.commit()
+
+
+def ids_to_refresh(session: Session, only_due: bool) -> list[int]:
+    """Segments without data first, then the oldest data, in case the sync is interrupted.
+    only_due: skip data that is still recent, and segments that are gone from Strava."""
+    query = (
+        select(SavedSegment.id)
+        .join(SegmentDetails, col(SegmentDetails.id) == SavedSegment.id, isouter=True)
+        .order_by(col(SegmentDetails.fetched_at))  # SQLite sorts NULL first
+    )
+    if only_due:
+        never = col(SegmentDetails.id).is_(None) & col(SavedSegment.gone).is_(False)
+        old = col(SegmentDetails.fetched_at) < utcnow() - REFRESH_AFTER
+        query = query.where(or_(never, old))
+    return list(session.exec(query).all())
 
 
 # ---------------------------------------------------------------- background sync
@@ -92,7 +140,6 @@ class SyncProgress:
         self.total = len(self.pending)
         self.running = False
         self.error: str | None = None
-        self.missing: list[str] = []  # names of segments Strava no longer gives us
         self.waiting_until: float | None = None  # paused by the rate limit
 
 
@@ -108,15 +155,19 @@ async def refresh_segments(session: Session, api: Api, progress: SyncProgress) -
         if data is None:
             return False
         progress.pending.pop(0)
-        seg = session.get(Segment, segment_id)
-        if seg is None:
+        saved = session.get(SavedSegment, segment_id)
+        if saved is None:
             continue  # removed from the collection meanwhile
+        seg = session.get(SegmentDetails, segment_id)
+        saved.gone = not data
+        session.add(saved)
         if data:
+            seg = seg or SegmentDetails(id=segment_id)
             apply_details(seg, data)
             session.add(seg)
-            session.commit()
-        else:
-            progress.missing.append(seg.name)  # deleted or private: keep what we have
+        elif seg:
+            session.delete(seg)  # the policy: gone from Strava, gone from here
+        session.commit()
     return True
 
 
@@ -128,18 +179,20 @@ class Syncer:
         self.progress = SyncProgress()
         self._task: asyncio.Task | None = None
 
-    def start(self, session: Session) -> None:
-        if self.progress.running:
+    def start(self, segment_ids: list[int]) -> None:
+        if self.progress.running or not segment_ids:
             return
-        # Oldest data first, in case the sync is interrupted
-        ids = session.exec(select(Segment.id).order_by(col(Segment.details_fetched_at))).all()
-        self.progress = SyncProgress(list(ids))
+        self.progress = SyncProgress(segment_ids)
         self.progress.running = True
         self._task = asyncio.create_task(self._run(self.progress))
 
     async def stop(self) -> None:
+        """Returns once the sync can't write anything any more."""
         if self._task:
             self._task.cancel()
+            await asyncio.wait([self._task])
+            self._task = None
+        self.progress = SyncProgress()
 
     async def _run(self, progress: SyncProgress) -> None:
         try:
@@ -165,3 +218,17 @@ class Syncer:
 
 
 syncer = Syncer()
+
+
+async def keep_fresh() -> None:
+    """Runs as long as the backend does: refresh data before it expires, delete it if that
+    didn't work (or if the app was off for a week)."""
+    while True:
+        try:
+            with Session(get_engine()) as session:
+                delete_expired(session)
+                if current_token(session):
+                    syncer.start(ids_to_refresh(session, only_due=True))
+        except Exception:
+            log.exception("Checking the age of the Strava data failed")
+        await asyncio.sleep(CHECK_EVERY.total_seconds())

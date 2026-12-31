@@ -7,6 +7,7 @@
 		logout,
 		removeSegment,
 		type AuthStatus,
+		type MissingSegment,
 		type Segment
 	} from '#lib/api.ts';
 	import LibraryPanel from '#lib/components/LibraryPanel.svelte';
@@ -22,6 +23,7 @@
 
 	let status = $state<AuthStatus | null>(null);
 	let segments = $state.raw<Segment[]>([]);
+	let missing = $state.raw<MissingSegment[]>([]);
 	let message = $state<string | null>(null); // an error to show
 	let selectedId = $state<number | null>(null);
 	let hoveredId = $state<number | null>(null);
@@ -33,6 +35,12 @@
 			'CrownHunter needs the "View data about your activities" permission to know your PRs. Connect again and keep every box ticked.',
 		bad_state: 'The login took too long or came from another tab. Please try again.'
 	};
+
+	// The backend refreshes and deletes data by itself: don't keep showing an old copy
+	onMount(() => {
+		const timer = setInterval(loadSegments, 10 * 60_000);
+		return () => clearInterval(timer);
+	});
 
 	onMount(async () => {
 		const params = new URLSearchParams(location.search);
@@ -54,7 +62,7 @@
 
 	async function loadSegments() {
 		try {
-			segments = await getSegments();
+			({ segments, missing } = await getSegments());
 			if (!segments.some((s) => s.id === selectedId)) selectedId = null;
 		} catch (e) {
 			message = `Could not load your segments: ${(e as Error).message}`;
@@ -63,14 +71,15 @@
 
 	async function disconnect() {
 		await logout();
-		await refreshStatus();
+		await Promise.all([refreshStatus(), loadSegments()]);
 	}
 
-	async function remove(segment: Segment) {
-		if (!confirm(`Remove “${segment.name}” from your segments?`)) return;
+	async function remove(id: number) {
+		const name = segments.find((s) => s.id === id)?.name ?? `Segment ${id}`;
+		if (!confirm(`Remove “${name}” from your segments?`)) return;
 		message = null;
 		try {
-			await removeSegment(segment.id);
+			await removeSegment(id);
 		} catch (e) {
 			message = `Could not remove it: ${(e as Error).message}`;
 		}
@@ -84,6 +93,13 @@
 	}
 
 	const selected = $derived(segments.find((s) => s.id === selectedId));
+	const emptyText = $derived.by(() => {
+		if (!missing.length)
+			return 'No segments yet. Paste a Strava segment link to add your first one.';
+		return status?.connected
+			? 'The data of your segments is not loaded yet.'
+			: `Connect with Strava to load your segments again (${missing.length} in your list).`;
+	});
 	const usage = $derived(status?.rate_limit);
 </script>
 
@@ -114,13 +130,19 @@
 			{:else if status}
 				<div class="flex items-center justify-between text-sm">
 					<span class="text-zinc-300">Hi, {status.athlete_name}</span>
-					<button class="text-xs text-zinc-500 hover:text-zinc-200" onclick={disconnect}>
+					<button
+						class="text-xs text-zinc-500 hover:text-zinc-200"
+						onclick={disconnect}
+						title="Also deletes the Strava data kept here. Your list of segments stays."
+					>
 						Disconnect
 					</button>
 				</div>
 				<LibraryPanel
-					count={segments.length}
+					{segments}
+					{missing}
 					onchange={() => Promise.all([loadSegments(), refreshStatus()])}
+					onremove={remove}
 				/>
 			{/if}
 		</div>
@@ -160,7 +182,8 @@
 					{hoveredId}
 					onselect={(id) => select(id, true)}
 					onhover={(id) => (hoveredId = id)}
-					onremove={remove}
+					onremove={(segment) => remove(segment.id)}
+					{emptyText}
 				/>
 			</div>
 			{#if selected}
