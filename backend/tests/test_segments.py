@@ -1,7 +1,7 @@
 import pytest
-from conftest import details, summary
+from conftest import details
 
-from app.library import upsert_summary
+from app.models import Segment
 from app.segments import apply_details, list_segments, parse_duration
 from app.strava import RateLimiter
 
@@ -14,19 +14,19 @@ def test_parse_duration():
     assert parse_duration("n/a") is None
 
 
-def test_lists_whole_collection_last_added_first(session):
-    first = upsert_summary(session, summary(1))
-    apply_details(first, details(1, kom="4:00", pr=300, efforts=3))
-    session.commit()
-    upsert_summary(session, summary(2, lat=48.85))  # far away: still listed
-    session.commit()
+def test_lists_collection_last_added_first(session):
+    for data in (details(1, kom="4:00", pr=300, efforts=3), details(2, kom=None)):
+        seg = Segment(id=data["id"])
+        apply_details(seg, data)
+        session.add(seg)
+        session.commit()
 
-    unknown, seg = list_segments(session)
-    assert (unknown.id, unknown.kom_time_s, unknown.gap_pct) == (2, None, None)
-    assert seg.id == 1 and seg.kom_time_s == 240
-    assert seg.kom_pace_s_per_km == pytest.approx(240)
-    assert seg.gap_pct == pytest.approx(25)
-    assert seg.polyline == "detailed"
+    second, first = list_segments(session)
+    assert (second.id, second.kom_time_s, second.gap_pct) == (2, None, None)
+    assert first.id == 1 and first.kom_time_s == 240
+    assert first.kom_pace_s_per_km == pytest.approx(240)
+    assert first.gap_pct == pytest.approx(25)
+    assert first.polyline == "detailed"
 
 
 def test_rate_limiter_windows():
@@ -38,3 +38,6 @@ def test_rate_limiter_windows():
     assert not rate.try_acquire(t0 + 900, reserve=4)
     rate.update({"x-readratelimit-limit": "100,1000", "x-readratelimit-usage": "42,500"})
     assert rate.limit_15min == 100 and rate.used_15min == 42 and rate.used_day == 500
+    assert rate.status(t0 + 900)["resets_in_s"] == 900
+    rate.update({"x-readratelimit-usage": "42,1000"})  # day used up: wait for midnight UTC
+    assert rate.status(t0 + 900)["resets_in_s"] == 86400 - (t0 + 900) % 86400

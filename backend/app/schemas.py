@@ -8,7 +8,7 @@ class SegmentOut(BaseModel):
     distance_m: float
     avg_grade: float
     max_grade: float | None
-    elev_gain_m: float
+    elev_gain_m: float | None
     climb_category: int
     hazardous: bool | None
     polyline: str
@@ -39,14 +39,12 @@ class AuthStatus(BaseModel):
 
 
 class LibraryStatus(BaseModel):
-    segments: int  # running segments in the library
-    with_details: int  # ...whose KOM / PR are known
-    starred: int
-    runs: int  # my runs found on Strava
-    runs_imported: int  # ...whose segments are in the library
+    segments: int
     sync_running: bool
-    sync_phase: str
+    sync_done: int  # segments refreshed so far...
+    sync_total: int  # ...out of these
     sync_error: str | None
+    sync_missing: list[str]  # names of segments Strava no longer gives us
     sync_waiting_s: int | None  # paused until Strava's rate limit resets
     rate_limit: RateLimitOut
 

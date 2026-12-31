@@ -23,7 +23,7 @@ export type Segment = {
 	distance_m: number;
 	avg_grade: number;
 	max_grade: number | null;
-	elev_gain_m: number;
+	elev_gain_m: number | null;
 	climb_category: number;
 	hazardous: boolean | null;
 	polyline: string;
@@ -39,13 +39,11 @@ export type Segment = {
 
 export type LibraryStatus = {
 	segments: number;
-	with_details: number;
-	starred: number;
-	runs: number;
-	runs_imported: number;
 	sync_running: boolean;
-	sync_phase: string;
+	sync_done: number;
+	sync_total: number;
 	sync_error: string | null;
+	sync_missing: string[];
 	sync_waiting_s: number | null;
 	rate_limit: RateLimit;
 };

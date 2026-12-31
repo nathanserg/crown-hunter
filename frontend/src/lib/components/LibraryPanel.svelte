@@ -23,7 +23,7 @@
 			return;
 		}
 		if (library.sync_running) timer = setTimeout(refresh, 4000);
-		else if (wasRunning) onchange(); // sync finished: new segments to search
+		else if (wasRunning) onchange(); // sync finished: show the new times
 	}
 
 	async function sync() {
@@ -54,51 +54,47 @@
 		}
 	}
 
-	const minutes = (s: number) => Math.max(1, Math.ceil(s / 60));
+	function formatWait(seconds: number) {
+		const minutes = Math.max(1, Math.ceil(seconds / 60));
+		return minutes < 60 ? `${minutes} min` : `${Math.ceil(minutes / 60)} h`;
+	}
 </script>
 
 <section class="space-y-2">
 	<div class="flex items-center justify-between">
-		<h3 class="text-xs font-semibold tracking-wide text-zinc-500 uppercase">Segment library</h3>
+		<h3 class="text-xs font-semibold tracking-wide text-zinc-500 uppercase">
+			My segments{library ? ` (${library.segments})` : ''}
+		</h3>
 		<button
 			class="rounded-md border border-zinc-700 px-2 py-0.5 text-xs text-zinc-300 hover:border-zinc-500 hover:text-zinc-100 disabled:opacity-40"
-			disabled={library?.sync_running}
+			disabled={!library?.segments || library.sync_running}
 			onclick={sync}
-			title="Import segments from your new runs and your starred segments"
+			title="Refresh the KOM and my times on every segment"
 		>
 			{library?.sync_running ? 'Syncing…' : 'Sync with Strava'}
 		</button>
 	</div>
 
-	{#if library}
-		<p class="text-xs text-zinc-400">
-			<span class="text-zinc-200">{library.segments.toLocaleString()}</span> running segments ({library.starred}
-			starred) · {library.runs_imported.toLocaleString()}/{library.runs.toLocaleString()}
-			runs read
-		</p>
-		{#if library.sync_running}
-			<p class="text-xs text-amber-300">
-				{library.sync_phase}…
-				{#if library.sync_waiting_s != null}
-					paused by Strava's rate limit, resumes in {minutes(library.sync_waiting_s)} min.
-				{/if}
-			</p>
-			{#if library.runs > 0}
-				<div class="h-1 overflow-hidden rounded bg-zinc-800">
-					<div
-						class="h-full bg-amber-500 transition-all"
-						style:width="{(library.runs_imported / library.runs) * 100}%"
-					></div>
-				</div>
+	{#if library?.sync_running}
+		<p class="text-xs text-amber-300">
+			{library.sync_done}/{library.sync_total} refreshed.
+			{#if library.sync_waiting_s != null}
+				Paused by Strava's rate limit, resumes in {formatWait(library.sync_waiting_s)}.
 			{/if}
-		{:else if library.sync_error}
-			<p class="text-xs text-rose-400">Sync failed: {library.sync_error}</p>
-		{:else if library.segments === 0}
-			<p class="text-xs text-amber-300">
-				Empty for now: click “Sync with Strava” to import the segments of your runs and your starred
-				segments.
-			</p>
-		{/if}
+		</p>
+		<div class="h-1 overflow-hidden rounded bg-zinc-800">
+			<div
+				class="h-full bg-amber-500 transition-all"
+				style:width="{(library.sync_done / library.sync_total) * 100}%"
+			></div>
+		</div>
+	{:else if library?.sync_error}
+		<p class="text-xs text-rose-400">Sync failed: {library.sync_error}</p>
+	{/if}
+	{#if library?.sync_missing.length}
+		<p class="text-xs text-amber-300">
+			No longer available on Strava (old data kept): {library.sync_missing.join(', ')}
+		</p>
 	{/if}
 
 	<form class="flex gap-1.5" onsubmit={add}>

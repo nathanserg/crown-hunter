@@ -1,4 +1,4 @@
-"""Talking to Strava: OAuth tokens, rate limits and the two API calls we use."""
+"""Talking to Strava: OAuth tokens, rate limits and the API call we use."""
 
 import time
 from collections.abc import Mapping
@@ -70,15 +70,17 @@ class RateLimiter:
         """Strava answered 429: nothing more until the window resets."""
         self.used_15min = self.limit_15min
 
-    def status(self, now: float | None = None) -> dict[str, int]:
+    def status(self, now: float | None = None, reserve: int | None = None) -> dict[str, int]:
         now = time.time() if now is None else now
         self._roll(now)
+        keep = self.reserve if reserve is None else reserve
+        window = 86400 if self.used_day >= self.limit_day - keep else 900
         return {
             "used_15min": self.used_15min,
             "limit_15min": self.limit_15min,
             "used_day": self.used_day,
             "limit_day": self.limit_day,
-            "resets_in_s": int(900 - now % 900),
+            "resets_in_s": int(window - now % window),
         }
 
 
@@ -167,10 +169,10 @@ class NotFound(Exception):
 
 
 class StravaApi:
-    """The API calls we use. Each returns None when the rate limit is reached.
+    """The API call we use. It returns None when the rate limit is reached.
 
     `reserve`: calls to leave free in each window (the background sync keeps some for
-    interactive searches)."""
+    adding segments)."""
 
     def __init__(
         self,
@@ -211,16 +213,3 @@ class StravaApi:
 
     async def segment(self, segment_id: int) -> dict[str, Any] | None:
         return await self._get(f"/segments/{segment_id}")
-
-    async def starred_segments(self, page: int, per_page: int) -> list[dict[str, Any]] | None:
-        return await self._get("/segments/starred", {"page": page, "per_page": per_page})
-
-    async def activities(self, after: int, page: int, per_page: int) -> list[dict[str, Any]] | None:
-        """My activities started after `after` (unix seconds), oldest first."""
-        return await self._get(
-            "/athlete/activities", {"after": after, "page": page, "per_page": per_page}
-        )
-
-    async def activity(self, activity_id: int) -> dict[str, Any] | None:
-        """With all segment efforts (not only the highlighted ones)."""
-        return await self._get(f"/activities/{activity_id}", {"include_all_efforts": "true"})

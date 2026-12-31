@@ -3,12 +3,13 @@ from typing import Annotated
 
 import httpx
 from fastapi import APIRouter, Depends
-from sqlmodel import Session
+from sqlmodel import Session, func, select
 
 from app import strava
 from app.config import Settings, get_settings
 from app.db import get_session
-from app.library import add_segment, library_counts, syncer
+from app.library import add_segment, syncer
+from app.models import Segment
 from app.schemas import AddSegmentRequest, LibraryStatus, SegmentOut
 from app.segments import list_segments, to_out
 
@@ -21,10 +22,12 @@ SessionDep = Annotated[Session, Depends(get_session)]
 def status(session: SessionDep) -> LibraryStatus:
     progress = syncer.progress
     return LibraryStatus(
-        **library_counts(session),
+        segments=session.exec(select(func.count()).select_from(Segment)).one(),
         sync_running=progress.running,
-        sync_phase=progress.phase,
+        sync_done=progress.total - len(progress.pending),
+        sync_total=progress.total,
         sync_error=progress.error,
+        sync_missing=progress.missing,
         sync_waiting_s=(
             max(int(progress.waiting_until - time.time()), 0) if progress.waiting_until else None
         ),
@@ -36,9 +39,9 @@ def status(session: SessionDep) -> LibraryStatus:
 async def sync(
     session: SessionDep, settings: Annotated[Settings, Depends(get_settings)]
 ) -> LibraryStatus:
-    """Import new runs and starred segments, in the background (poll GET /library)."""
+    """Refresh the KOM and my times on every segment, in the background (poll GET /library)."""
     await strava.valid_access_token(session, settings)  # fail now if not connected
-    syncer.start()
+    syncer.start(session)
     return status(session)
 
 

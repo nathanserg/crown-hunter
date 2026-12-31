@@ -29,8 +29,8 @@ def get_engine() -> Engine:
 
 
 def init_db(engine: Engine | None = None) -> None:
-    """Create missing tables. The database is mostly a cache of Strava data: if the schema
-    changes in a way create_all can't handle, delete the file (you'll just reconnect)."""
+    """Create missing tables. create_all doesn't change existing ones: a new column needs an
+    ALTER TABLE, because the file holds the list of segments I collected by hand."""
     SQLModel.metadata.create_all(engine or get_engine())
 
 

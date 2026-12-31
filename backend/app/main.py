@@ -6,14 +6,13 @@ from fastapi.responses import FileResponse, JSONResponse
 from app.config import FRONTEND_BUILD_DIR
 from app.db import init_db
 from app.errors import DomainError
-from app.library import resume_pending_sync, syncer
+from app.library import syncer
 from app.routers import auth, library
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     init_db()
-    resume_pending_sync()
     yield
     await syncer.stop()
 

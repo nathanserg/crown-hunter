@@ -53,12 +53,6 @@ def parse_duration(text: str | None) -> int | None:
     return seconds
 
 
-def elev_gain(seg: Segment) -> float:
-    if seg.total_elevation_gain is not None:
-        return seg.total_elevation_gain
-    return max(seg.elev_difference, 0)
-
-
 def kom_pace(seg: Segment) -> float | None:
     """Seconds per km."""
     if seg.kom_time is None or seg.distance <= 0:
@@ -80,7 +74,7 @@ def to_out(seg: Segment) -> SegmentOut:
         distance_m=seg.distance,
         avg_grade=seg.avg_grade,
         max_grade=seg.max_grade,
-        elev_gain_m=elev_gain(seg),
+        elev_gain_m=seg.total_elevation_gain,
         climb_category=seg.climb_category,
         hazardous=seg.hazardous,
         polyline=seg.polyline,

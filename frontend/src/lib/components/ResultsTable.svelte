@@ -52,7 +52,7 @@
 			key: 'elev',
 			label: 'Elev.',
 			value: (s) => s.elev_gain_m,
-			show: (s) => `${Math.round(s.elev_gain_m)} m`
+			show: (s) => (s.elev_gain_m == null ? '–' : `${Math.round(s.elev_gain_m)} m`)
 		},
 		{
 			key: 'cat',
