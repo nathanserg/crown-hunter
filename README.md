@@ -52,7 +52,7 @@ five all-out segments of different lengths and steepness work best. Easy PRs dis
   curve, with a reduced downhill benefit).
 - **Ground:** *Trail* adds 8% and *Technical* 12%. These are guesses, at the top of
   `backend/app/predictor.py`.
-- **Your level:** a fatigue curve fitted to your all-out segments. Climbs are predicted mainly
+- **Your level:** a fatigue curve fitted to your all-out segments, steeper below 1.5 km. Climbs are predicted mainly
   from climbs, descents mainly from descents.
 - **`~` before a time:** the segment's length or steepness is unlike your all-out segments.
 - **My level** shows how far off the predictions are, and which segments don't fit the others.

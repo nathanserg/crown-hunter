@@ -2,7 +2,8 @@
 
 1. Hills: each segment becomes a flat-equivalent distance.
 2. Ground: reference times are converted to smooth road times.
-3. Level: log(time) = a + k * log(distance) is fitted to the references. k is
+3. Level: log(time) = a + k * log(distance) is fitted to the references, on a curve
+   that is steeper for short distances. k is
    pulled towards a standard fatigue exponent, so one reference is enough to
    get an answer and more references gradually take over.
 4. Climbs and descents: people are rarely equally good at both, so a climb is
@@ -15,6 +16,8 @@ from dataclasses import dataclass
 import numpy as np
 
 FATIGUE_EXPONENT = 1.07  # Riegel-style exponent, used as the starting belief
+SHORT_EXPONENT = 1.15  # short efforts slow down faster with distance...
+SHORT_BELOW_M = 1500  # ...below this flat-equivalent distance
 FATIGUE_SD = 0.04  # how far your own exponent may plausibly be from it
 NOISE_SD = 0.05  # typical error of one reference, about 5%
 NOISE_WEIGHT = 4  # NOISE_SD counts as much as this many references
@@ -23,7 +26,7 @@ MAX_GRADE = 0.45  # range covered by the Minetti study
 STREAM_STEP_M = 30  # altitude is resampled at this step to reduce noise
 Z80 = 1.2816  # 80% interval
 FULL_SLOPE = 0.04  # from this net grade, a segment is fully a climb or a descent
-OPPOSITE_WEIGHT = 0.1  # what a descent counts for when predicting a climb
+OPPOSITE_WEIGHT = 0.03  # what a descent counts for when predicting a climb
 MIN_TO_CHECK = 3  # references needed before they can be checked on each other
 MISFIT_ERROR = 0.2  # a misfit is off by at least about 20%...
 MISFIT_SDS = 2  # ...and by this many times the expected spread
@@ -112,11 +115,20 @@ def similarity(grade, other):
     return OPPOSITE_WEIGHT ** (abs(side(grade) - side(other)) / 2)
 
 
+def fatigue_distance(flat):
+    """Shrinks short distances, so that one exponent fits the whole curve: FATIGUE_EXPONENT
+    applied to the result is SHORT_EXPONENT applied to the real distance."""
+    if flat >= SHORT_BELOW_M:
+        return flat
+    return SHORT_BELOW_M * (flat / SHORT_BELOW_M) ** (SHORT_EXPONENT / FATIGUE_EXPONENT)
+
+
 def predict(efforts, target_flat_distance, target_slowdown=1.0, target_grade=0.0):
     if not efforts:
         raise ValueError("At least one reference is needed")
     # Centred on the target, so the intercept is the predicted log time.
-    x = np.array([math.log(e.flat_distance / target_flat_distance) for e in efforts])
+    target = fatigue_distance(target_flat_distance)
+    x = np.array([math.log(fatigue_distance(e.flat_distance) / target) for e in efforts])
     y = np.array([math.log(e.seconds / e.slowdown) for e in efforts])
     w = np.array([similarity(target_grade, e.grade) for e in efforts])
 

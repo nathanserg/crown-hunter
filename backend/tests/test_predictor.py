@@ -32,13 +32,20 @@ def test_same_segment_returns_reference_time():
 
 
 def test_single_reference_uses_standard_exponent():
-    result = p.predict([p.Effort(1000, 240)], 2000)
-    assert result.seconds == pytest.approx(240 * 2**p.FATIGUE_EXPONENT)
+    result = p.predict([p.Effort(2000, 500)], 4000)
+    assert result.seconds == pytest.approx(500 * 2**p.FATIGUE_EXPONENT)
+
+
+def test_short_distances_use_a_steeper_exponent():
+    result = p.predict([p.Effort(400, 80)], 800)
+    assert result.seconds == pytest.approx(80 * 2**p.SHORT_EXPONENT)
+    just_below, above = p.fatigue_distance(p.SHORT_BELOW_M - 1), p.fatigue_distance(3000)
+    assert just_below == pytest.approx(p.SHORT_BELOW_M, abs=2) and above == 3000  # no jump
 
 
 def test_many_references_move_the_exponent():
-    refs = [p.Effort(d, 0.12 * d**1.12) for d in (400, 800, 1500, 3000, 6000, 10000)]
-    assert 1.09 < p.predict(refs, 2000).exponent < 1.12
+    refs = [p.Effort(d, 0.12 * d**1.12) for d in (1500, 2500, 4000, 7000, 12000, 20000)]
+    assert 1.09 < p.predict(refs, 5000).exponent < 1.12
 
 
 def test_ground_cancels_when_identical():
@@ -83,7 +90,7 @@ def test_similarity():
 
 def climbs_and_descents():
     """Someone with normal fatigue who takes 144 s to climb 600 m, 180 s to descend it."""
-    curve = [(d, (d / 600) ** p.FATIGUE_EXPONENT) for d in (400, 600, 900)]
+    curve = [(d, (d / 600) ** p.SHORT_EXPONENT) for d in (400, 600, 900)]
     return [p.Effort(d, 144 * c, grade=0.1) for d, c in curve] + [
         p.Effort(d, 180 * c, grade=-0.1) for d, c in curve
     ]
