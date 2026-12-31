@@ -1,0 +1,8 @@
+# Only what the image needs: keys and data must never end up in it.
+*
+!backend/app
+!backend/pyproject.toml
+!backend/uv.lock
+!frontend/build
+**/__pycache__
+**/.env*

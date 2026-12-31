@@ -83,13 +83,29 @@ Good to know:
 - New Strava API apps allow a single athlete (you) until Strava reviews them.
 
 ## Production (mini PC)
+CrownHunter runs in Docker on the home server, next to Vault, at
+`http://docker.<tailnet>.ts.net:8080`. It has no login, so it is only reachable through
+Tailscale.
+
+**Update it** after changing the code, from Git Bash:
 ```
-cd frontend && npm run build
-cd ../backend && uv run fastapi run app/main.py --port 8000
+bash deploy/deploy.sh
 ```
-The backend serves the built app. Set `APP_URL` in `backend/.env` to the address you open
-it with (e.g. `http://minipc:8000`). Then set the Strava app's Authorization Callback
-Domain to that host (e.g. `minipc`, or the Tailscale name).
+This builds the web app on the PC, sends the code and restarts the app. The segments and the
+Strava login stay in `/opt/crown-hunter/data` on the server.
+
+**First time only:**
+1. In the [Strava API settings](https://www.strava.com/settings/api), set the Authorization
+   Callback Domain to the server's name (`docker.<tailnet>.ts.net`).
+2. Copy the Strava keys, then restart:
+   ```
+   scp backend/.env nathan@192.168.1.74:/opt/crown-hunter/.env
+   ssh nathan@192.168.1.74 bash /opt/crown-hunter/app/deploy/install.sh
+   ```
+   `APP_URL` in that file is ignored on the server: the install script sets it.
+3. Connect with Strava there, and paste the links from *Copy my links*.
+
+Use only one copy at a time: two running copies share Strava's limits and the same login.
 
 ## Tests
 `cd backend && uv run pytest` · `cd frontend && npm run check`

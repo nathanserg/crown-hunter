@@ -1,0 +1,21 @@
+name: crown-hunter
+services:
+  crown-hunter:
+    build: .
+    image: crown-hunter:latest
+    restart: unless-stopped
+    env_file:
+      - path: /opt/crown-hunter/.env # the Strava keys, copied there by hand
+        required: false
+    environment:
+      TZ: Europe/Paris
+      APP_URL: ${APP_URL:?run deploy/install.sh, which sets it}
+      CROWN_DB_PATH: /data/crown-hunter.db
+    # CrownHunter has no login. Keep it on 127.0.0.1: only Tailscale passes requests on to it.
+    ports:
+      - "127.0.0.1:8001:8000"
+    volumes:
+      - /opt/crown-hunter/data:/data
+    mem_limit: 300m # it needs about 100 MB; a bug must not starve the other apps
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
