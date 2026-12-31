@@ -1,3 +1,5 @@
+import type { Segment } from '#lib/api.ts';
+
 /** "4:56", "1:02:03" */
 export function formatDuration(seconds: number | null): string {
 	if (seconds == null) return '–';
@@ -46,3 +48,20 @@ export const CLIMB_CATEGORIES = [
 
 export const climbLabel = (category: number) =>
 	CLIMB_CATEGORIES.find((c) => c.value === category)?.label ?? '?';
+
+export const hasKom = (s: Segment) =>
+	s.pr_time_s != null && s.kom_time_s != null && s.pr_time_s <= s.kom_time_s;
+
+/** "32 %". Never 0 or 100: a prediction is not that sure. */
+export function formatChance(chance: number): string {
+	if (chance < 0.01) return '< 1 %';
+	if (chance > 0.99) return '> 99 %';
+	return `${Math.round(chance * 100)} %`;
+}
+
+export function verdict(chance: number): { text: string; color: string } {
+	if (chance >= 0.75) return { text: 'Go for it', color: 'text-emerald-400' };
+	if (chance >= 0.4) return { text: 'Within reach', color: 'text-amber-300' };
+	if (chance >= 0.1) return { text: 'Needs a great day', color: 'text-orange-400' };
+	return { text: 'Out of reach for now', color: 'text-zinc-500' };
+}

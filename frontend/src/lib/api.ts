@@ -19,6 +19,15 @@ export type AuthStatus = {
 /** What I say about a segment. All-out: my PR was a real effort, it can tell my level. */
 export type Ticks = { all_out: boolean; trail: boolean; technical: boolean };
 
+/** What I can expect on a segment if I go all-out. */
+export type Prediction = {
+	time_s: number;
+	low_s: number;
+	high_s: number;
+	chance: number | null; // of beating the KOM, 0 to 1. null: no KOM, or it is mine
+	unlike: string[]; // how it differs from all my references
+};
+
 export type Segment = Ticks & {
 	id: number;
 	name: string;
@@ -39,6 +48,7 @@ export type Segment = Ticks & {
 	my_effort_count: number | null;
 	updated_at: string;
 	gap_pct: number | null;
+	prediction: Prediction | null;
 };
 
 /** A segment of the collection without Strava data: gone from Strava, or not fetched yet. */

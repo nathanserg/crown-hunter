@@ -8,7 +8,10 @@
 		formatElevation,
 		formatGap,
 		formatGrade,
-		formatPace
+		formatPace,
+		formatChance,
+		hasKom,
+		verdict
 	} from '#lib/format.ts';
 
 	type Props = {
@@ -30,7 +33,11 @@
 		value: (s: Segment) => number | string | null;
 		show: (s: Segment) => string;
 		align?: 'left';
+		highestFirst?: boolean; // on the first click
+		color?: (s: Segment) => string | undefined;
 	};
+
+	const expected = (s: Segment) => s.prediction?.time_s ?? null;
 
 	const columns: Column[] = [
 		{
@@ -97,6 +104,29 @@
 			show: (s) => formatGap(s.gap_pct)
 		},
 		{
+			key: 'expected',
+			label: 'Expected',
+			title: 'The time to expect if you go all-out, from your All-out segments',
+			value: expected,
+			show: (s) => (s.prediction?.unlike.length ? '~' : '') + formatDuration(expected(s))
+		},
+		{
+			key: 'chance',
+			label: 'Chance',
+			title: 'Chance of beating the KOM if you go all-out',
+			value: (s) => s.prediction?.chance ?? null,
+			show: (s) => {
+				if (hasKom(s)) return 'Yours';
+				const chance = s.prediction?.chance;
+				return chance == null ? '–' : `${verdict(chance).text} · ${formatChance(chance)}`;
+			},
+			color: (s) => {
+				if (hasKom(s)) return 'text-amber-400';
+				return s.prediction?.chance == null ? undefined : verdict(s.prediction.chance).color;
+			},
+			highestFirst: true
+		},
+		{
 			key: 'updated',
 			label: 'Updated',
 			title: 'When the times were last read from Strava',
@@ -125,7 +155,7 @@
 		if (sortKey === key) ascending = !ascending;
 		else {
 			sortKey = key;
-			ascending = true;
+			ascending = !columns.find((c) => c.key === key)?.highestFirst;
 		}
 	}
 
@@ -187,7 +217,8 @@
 							class={[
 								'px-3 py-1.5 whitespace-nowrap tabular-nums',
 								column.align === 'left' ? 'max-w-72 truncate text-left' : 'text-right',
-								column.key === 'name' && (seg.my_effort_count ?? 0) > 0 && 'text-sky-300'
+								column.key === 'name' && (seg.my_effort_count ?? 0) > 0 && 'text-sky-300',
+								column.color?.(seg)
 							]}
 							title={column.key === 'name'
 								? seg.city

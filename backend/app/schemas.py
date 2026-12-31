@@ -11,6 +11,16 @@ class Ticks(BaseModel):
     technical: bool | None = None
 
 
+class PredictionOut(BaseModel):
+    """What I can expect on a segment if I go all-out."""
+
+    time_s: float
+    low_s: float  # my time should be between low and high 8 times out of 10
+    high_s: float
+    chance: float | None  # of beating the KOM, 0 to 1. None: no KOM, or it is mine
+    unlike: list[str]  # how it differs from all my references: "length", "steepness"
+
+
 class SegmentOut(BaseModel):
     id: int
     all_out: bool
@@ -34,6 +44,7 @@ class SegmentOut(BaseModel):
     my_effort_count: int | None
     updated_at: datetime  # when Strava was last asked
     gap_pct: float | None  # (my PR - KOM) / KOM
+    prediction: PredictionOut | None  # None: no all-out segment to tell my level
 
 
 class MissingSegment(BaseModel):
