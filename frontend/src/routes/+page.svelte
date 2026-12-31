@@ -118,7 +118,10 @@
 						Disconnect
 					</button>
 				</div>
-				<LibraryPanel count={segments.length} onchange={loadSegments} />
+				<LibraryPanel
+					count={segments.length}
+					onchange={() => Promise.all([loadSegments(), refreshStatus()])}
+				/>
 			{/if}
 		</div>
 
